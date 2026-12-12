@@ -203,8 +203,8 @@ GitHub's **Download ZIP** button downloads source code, not a playable game. No 
 ### For Developers
 1. Read [dependencies and build limitations](docs/DEPENDENCIAS.md).
 2. Use `app/common/` for the current launcher and integration sources.
-3. Review `sdk-modified/` and the incremental changes in `patches/`.
-4. Treat `scripts/historical/` as records of the original environment, not portable build commands.
+3. Review `sdk-modified/` for the GPU and runtime changes.
+4. Treat `scripts/` as records of the original environment, not portable build commands.
 
 A clean build still requires a compatible SDK, code generated from your own game copy and other local dependencies.
 
@@ -217,7 +217,6 @@ A clean build still requires a compatible SDK, code generated from your own game
 | `app/fixes/` | Input/presentation fixes and optional diagnostic samplers |
 | `sdk-modified/` | GPU/runtime modifications and support headers |
 | `renderer/nxr-ufc3/` | Vulkan Native renderer (NativeXRenderer, MIT) as shipped in 1.13; changes in `docs/decisions.md` |
-| `patches/` | Incremental changes against previous local snapshots |
 | `scripts/` | Patch, build, packaging and measurement scripts (local paths) |
 | `docs/` | Development state, dependencies, release notes, screenshots and charts |
 | `LICENSES/` | Included third-party licenses |

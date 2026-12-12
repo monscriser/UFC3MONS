@@ -203,8 +203,8 @@ El botón **Download ZIP** de GitHub descarga el código fuente, no un juego lis
 ### Para desarrolladores
 1. Lee las [dependencias y limitaciones de compilación](docs/DEPENDENCIAS.md).
 2. Usa `app/common/` para el código actual del launcher y de la integración.
-3. Revisa `sdk-modified/` y los cambios incrementales en `patches/`.
-4. Trata `scripts/historical/` como registro del entorno original, no como comandos de compilación portables.
+3. Revisa `sdk-modified/` para los cambios en la GPU y el runtime.
+4. Trata `scripts/` como registro del entorno original, no como comandos de compilación portables.
 
 Una compilación limpia aún requiere un SDK compatible, el código generado a partir de tu copia del juego y otras dependencias locales.
 
@@ -217,7 +217,6 @@ Una compilación limpia aún requiere un SDK compatible, el código generado a p
 | `app/fixes/` | Correcciones de entrada/presentación y muestreadores de diagnóstico opcionales |
 | `sdk-modified/` | Cambios en la GPU/runtime y cabeceras de apoyo |
 | `renderer/nxr-ufc3/` | Renderizador Vulkan Native (NativeXRenderer, MIT) tal como salió en la 1.13; cambios en `docs/decisions.md` |
-| `patches/` | Cambios incrementales respecto a versiones locales anteriores |
 | `scripts/` | Scripts de parche, compilación, empaquetado y medición (rutas locales) |
 | `docs/` | Estado del desarrollo, dependencias, notas de versión, capturas y gráficos |
 | `LICENSES/` | Licencias de terceros incluidas |

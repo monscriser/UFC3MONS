@@ -7,7 +7,9 @@
 #include <rex/graphics/graphics_system.h>
 #include <rex/ui/presenter.h>
 #include <rex/ui/windowed_app_context.h>
+#include <cstdio>
 #include <iomanip>
+#include <thread>
 #ifdef _WIN32
 #include <windows.h>
 #endif
@@ -30,25 +32,72 @@ void ShadowCaptureTick(){
 // Reproducible in-game controller fixture. Does not send any OS keyboard input.
 // Disabled unless an explicit test command file is supplied on the command line.
 REXCVAR_DEFINE_STRING(ufc_test_input_file, "", "Tests", "Isolated functional test controller file");
+REXCVAR_DEFINE_BOOL(ufc_test_input_trace, false, "Tests", "Log each game pad read around test pad commands");
+REXCVAR_DEFINE_BOOL(ufc_switch_controller, false, "Input", "Nintendo Switch controller: A (right) confirms and B (below) goes back in menus");
 extern "C" void __real___imp__XamInputGetState(PPCContext&,uint8_t*);
-void UfcQuitPanelObservePad(uint16_t buttons);  // ufc_quit_panel.cpp
+bool UfcQuitPanelObservePad(uint16_t buttons);  // ufc_quit_panel.cpp: true = the game must see a released pad
+void UfcMenuTest(int seconds,const char* keys);
+#include <cstring>
+#include "ufc_mouse_stick.h"
+namespace rex::input::mnk { bool IsMouseLookActive(); }
+// SDL3 is linked through the SDK; its headers are not on this unit's include path. SDL_MouseMotionEvent keeps xrel and
+// yrel at bytes 36 and 40 (SDL 3 ABI); SDL_EVENT_MOUSE_MOTION is 0x400.
+union SDL_Event;
+struct SDL_Window;
+extern "C" bool SDL_AddEventWatch(bool (*filter)(void*, SDL_Event*), void* userdata);
+extern "C" SDL_Window* SDL_GetKeyboardFocus();
+namespace {
+std::mutex mouse_motion_mutex;
+double mouse_motion_x = 0, mouse_motion_y = 0;
+// Runs on the thread that pumps SDL events: adds up the same relative motion the SDK's mouse driver receives.
+bool UfcMouseMotionWatch(void*, SDL_Event* event) {
+  uint32_t type;
+  std::memcpy(&type, event, 4);
+  if (type != 0x400 || !rex::input::mnk::IsMouseLookActive() || !SDL_GetKeyboardFocus()) return true;
+  float rel[2];
+  std::memcpy(rel, reinterpret_cast<const uint8_t*>(event) + 36, sizeof(rel));
+  std::lock_guard lock(mouse_motion_mutex);
+  mouse_motion_x += rel[0];
+  mouse_motion_y += rel[1];
+  return true;
+}
+}  // namespace
+#include "ufc_switch_pad.h"
+bool UfcNativeRequestCapture(const char* path, uint32_t count);  // ufc_native_hooks.cpp (false without Native)
 extern "C" void __wrap___imp__XamInputGetState(PPCContext& ctx,uint8_t* base) {
  const auto user=ctx.r3.u32,flags=ctx.r4.u32,ptr=ctx.r5.u32;
  __real___imp__XamInputGetState(ctx,base);
- if(user==0&&ptr&&ctx.r3.u32==0){uint16_t pad;std::memcpy(&pad,base+ptr+4,2);UfcQuitPanelObservePad(__builtin_bswap16(pad));}  // Ally: quit panel input
+ if(user<4&&ptr&&ctx.r3.u32==0){uint16_t pad;std::memcpy(&pad,base+ptr+4,2);pad=__builtin_bswap16(ufc::SwitchButtons(__builtin_bswap16(pad),user));std::memcpy(base+ptr+4,&pad,2);}
+ if(user==0&&ptr&&ctx.r3.u32==0){uint16_t pad;std::memcpy(&pad,base+ptr+4,2);if(UfcQuitPanelObservePad(__builtin_bswap16(pad)))std::memset(base+ptr+4,0,12);}  // Ally: quit panel input
+ static const bool mouse=rex::cvar::GetFlagByName("mnk_mouse")=="true";
+ if(mouse&&user==0&&ptr&&ctx.r3.u32==0){
+  static std::mutex stick_mutex;std::lock_guard stick_lock(stick_mutex);static ufc::MouseStick stick;
+  uint16_t raw[2];std::memcpy(raw,base+ptr+12,4);
+  auto x=int16_t(__builtin_bswap16(raw[0])),y=int16_t(__builtin_bswap16(raw[1]));
+  static const bool watching=SDL_AddEventWatch(UfcMouseMotionWatch,nullptr);
+  double dx=0,dy=0;
+  if(watching){std::lock_guard motion_lock(mouse_motion_mutex);dx=mouse_motion_x;dy=mouse_motion_y;mouse_motion_x=mouse_motion_y=0;}
+  stick.Apply(x,y,dx,dy,std::atof(rex::cvar::GetFlagByName("mnk_sensitivity").c_str()),std::chrono::steady_clock::now());
+  raw[0]=__builtin_bswap16(uint16_t(x));raw[1]=__builtin_bswap16(uint16_t(y));std::memcpy(base+ptr+12,raw,4);
+ }
  static const auto file=REXCVAR_GET(ufc_test_input_file);
  if(file.empty()||user!=0||!ptr||((flags&0xff)&&(flags&1)==0))return;
  static std::mutex mutex;std::lock_guard lock(mutex);
  using Clock=std::chrono::steady_clock;
  static auto check=Clock::now(),until=Clock::now();
  static uint64_t serial=0;static uint32_t packet=0;static uint16_t buttons=0;static int16_t lx=0,ly=0;
+ static uint8_t left_trigger=0,right_trigger=0;
  auto now=Clock::now();
  if(now>=check){check=now+std::chrono::milliseconds(50);std::ifstream in(file);uint64_t next=0;std::string command;
   if(in>>next>>command;in&&next>serial){
-   if(command=="pad"){unsigned mask=0,hold=0;int x=0,y=0;
-    if(in>>mask>>x>>y>>hold;in&&mask<=65535&&hold<=3000&&x>=-32768&&x<=32767&&y>=-32768&&y<=32767){
-     serial=next;buttons=uint16_t(mask);lx=int16_t(x);ly=int16_t(y);until=now+std::chrono::milliseconds(hold);++packet;
-     REXLOG_INFO("[ufc-test-input] sequence={} buttons={} lx={} ly={} hold={}",serial,mask,x,y,hold);
+   if(command=="pad"||command=="pad_triggers"){
+    unsigned mask=0,hold=0,left=0,right=0;int x=0,y=0;
+    in>>mask>>x>>y>>hold;
+    if(command=="pad_triggers")in>>left>>right;
+    if(in&&mask<=65535&&hold<=3000&&x>=-32768&&x<=32767&&y>=-32768&&y<=32767&&left<=255&&right<=255){
+     serial=next;buttons=uint16_t(mask);lx=int16_t(x);ly=int16_t(y);left_trigger=uint8_t(left);right_trigger=uint8_t(right);
+     until=now+std::chrono::milliseconds(hold);++packet;
+     REXLOG_INFO("[ufc-test-input] sequence={} buttons={} lx={} ly={} hold={} lt={} rt={}",serial,mask,x,y,hold,left,right);
     }
    }else if(command=="capture"){std::string path;if(in>>std::quoted(path);in){
     serial=next;rex::ui::RawImage image;
@@ -57,17 +106,57 @@ extern "C" void __wrap___imp__XamInputGetState(PPCContext& ctx,uint8_t* base) {
      std::ofstream out(path,std::ios::binary);out<<"P6\n"<<image.width<<' '<<image.height<<"\n255\n";
      for(uint32_t y=0;y<image.height;++y)for(uint32_t x=0;x<image.width;++x)out.write(reinterpret_cast<const char*>(image.data.data()+y*image.stride+x*4),3);
      REXLOG_INFO("[ufc-test-input] captured {} {}x{}",path,image.width,image.height);
-    }else REXLOG_WARN("[ufc-test-input] capture unavailable");
-   }}else if(command=="gpu_capture"){serial=next;shadow_capture_request.store(1);REXLOG_INFO("[ufc-gpu-capture] requested sequence={}",serial);
+    }else if(UfcNativeRequestCapture(path.c_str(),1))REXLOG_INFO("[ufc-test-input] capture requested from Native {}",path);
+    else REXLOG_WARN("[ufc-test-input] capture unavailable");
+   }}else if(command=="capture_seq"){std::string path;unsigned count=0;if(in>>std::quoted(path)>>count;in&&count>0&&count<=600){
+    serial=next;
+    if(UfcNativeRequestCapture(path.c_str(),count))REXLOG_INFO("[ufc-test-input] capture_seq requested from Native {} x{}",path,count);
+    else{
+     // Legacy: the SDK presenter's guest output, on a thread of its own (synchronous captures on the game's thread
+     // stalled the game for the whole sequence).
+     std::string stem=path.size()>4&&path.ends_with(".ppm")?path.substr(0,path.size()-4):path;
+     std::thread([stem,count]{
+      auto* presenter=REX_KERNEL_STATE()->emulator()->graphics_system()->presenter();unsigned done=0;
+      for(unsigned i=0;presenter&&i<count;++i){rex::ui::RawImage image;if(!presenter->CaptureGuestOutput(image))continue;
+       char name[32];std::snprintf(name,sizeof(name),"-%03u.ppm",i);std::ofstream out(stem+name,std::ios::binary);
+       out<<"P6\n"<<image.width<<' '<<image.height<<"\n255\n";
+       for(uint32_t y=0;y<image.height;++y)for(uint32_t x=0;x<image.width;++x)out.write(reinterpret_cast<const char*>(image.data.data()+y*image.stride+x*4),3);
+       ++done;}
+      REXLOG_INFO("[ufc-test-input] capture_seq done {} of {} frames",done,count);}).detach();
+     REXLOG_INFO("[ufc-test-input] capture_seq from the presenter {} x{}",path,count);}
+   }}else if(command=="dump_guest"){std::string hex,path;unsigned bytes=0;if(in>>hex>>bytes>>std::quoted(path);in&&bytes>0&&bytes<=(64u<<20)){
+    // 1.10 diagnostic: raw guest memory (CPU virtual address, hex) to a file, e.g. a resolve target under Legacy.
+    serial=next;uint32_t addr=uint32_t(std::stoul(hex,nullptr,16));std::ofstream out(path,std::ios::binary);
+    out.write(reinterpret_cast<const char*>(base+addr),std::streamsize(bytes));
+    REXLOG_INFO("[ufc-test-input] dump_guest {:08X} {} bytes -> {}",addr,bytes,path);
+   }}else if(command=="menu"){int seconds=0;static uint64_t shown=0;if(in>>seconds&&seconds>0&&next!=shown){shown=next;std::string tab;
+#ifdef _WIN32
+   if(in>>tab)_putenv_s("UFC_TEST_MENU_TAB",tab.c_str());
+#else
+   if(in>>tab)setenv("UFC_TEST_MENU_TAB",tab.c_str(),1);
+#endif
+   std::string keys;in>>keys;UfcMenuTest(seconds,keys.c_str());REXLOG_INFO("[ufc-test-input] menu for {} s",seconds);}
+   }else if(command=="trophy"){uint32_t id=0;if(in>>id){serial=next;REXLOG_INFO("[ufc-test-input] trophy notice {}: {}",id,REX_KERNEL_STATE()->achievements().ShowAchievementNotification(id));}
+   }else if(command=="gpu_capture"){serial=next;shadow_capture_request.store(1);REXLOG_INFO("[ufc-gpu-capture] requested sequence={}",serial);
    }else if(command=="invalidate_gpu"){serial=next;static_cast<rex::graphics::GraphicsSystem*>(REX_KERNEL_STATE()->emulator()->graphics_system())->InvalidateGpuMemory();REXLOG_INFO("[ufc-test-input] GPU memory invalidation requested");
    }else if(command=="quit"){serial=next;REX_KERNEL_STATE()->emulator()->app_context()->RequestDeferredQuit();
-   }else if(command=="set"){std::string key,value;if(in>>key>>value;key=="ufc_shadow_receiver_positive"||key=="ufc_shadow_gpu_trace"||key=="ufc_shadow_gpu_trace_path"||key=="execute_unclipped_draw_vs_on_cpu"||key=="ufc_shadow_flip_receiver_y"||key=="ufc_shadow_precise"||key=="ufc_fps_limit"||key=="async_shader_compilation"||key=="clear_memory_page_state"||key=="depth_float24_convert_in_pixel_shader"||key=="depth_float24_round"||key=="readback_resolve"||key=="ht_direct_resolve"||key=="ht_direct_resolve_verify"||key=="ht_direct_resolve_verify_break"||key=="ht_float_constant_runs"||key=="ht_float_constant_runs_verify"||key=="ht_float_constant_runs_verify_break"||key=="ufc_spin_sleep_us"||key=="ufc_spin_backoff"||key=="ufc_cp_fast_registers"||key=="ufc_cp_verify"||key=="ufc_cp_verify_break"){serial=next;rex::cvar::SetFlagByName(key,value);REXLOG_INFO("[ufc-test-input] {}={}",key,value);}
+   }else if(command=="set"){std::string key,value;if(in>>key>>value;key=="native_x_renderer_frame_log_request"||key=="native_x_renderer_dump_after_ps"||key=="native_x_renderer_skip_ps"||key=="native_x_renderer_depth_pull"||key=="native_x_renderer_shorts_normal_map"||key=="ufc_shadow_receiver_positive"||key=="ufc_shadow_gpu_trace"||key=="ufc_shadow_gpu_trace_path"||key=="execute_unclipped_draw_vs_on_cpu"||key=="ufc_shadow_flip_receiver_y"||key=="ufc_shadow_precise"||key=="ufc_fps_limit"||key=="async_shader_compilation"||key=="clear_memory_page_state"||key=="depth_float24_convert_in_pixel_shader"||key=="depth_float24_round"||key=="readback_resolve"||key=="ht_direct_resolve"||key=="ht_direct_resolve_verify"||key=="ht_direct_resolve_verify_break"||key=="ht_float_constant_runs"||key=="ht_float_constant_runs_verify"||key=="ht_float_constant_runs_verify_break"||key=="ufc_spin_sleep_us"||key=="ufc_spin_backoff"||key=="ufc_cp_fast_registers"||key=="ufc_cp_verify"||key=="ufc_cp_verify_break"){serial=next;rex::cvar::SetFlagByName(key,value);REXLOG_INFO("[ufc-test-input] {}={}",key,value);}
    }else if(command=="readback"){std::string mode;if(in>>mode;mode=="none"||mode=="full"){
     serial=next;rex::cvar::SetFlagByName("readback_resolve",mode);REXLOG_INFO("[ufc-test-input] readback_resolve={}",mode);
    }}
   }
  }
- if(now>=until&&(buttons||lx||ly)){buttons=0;lx=ly=0;++packet;}
+ if(now>=until&&(buttons||lx||ly||left_trigger||right_trigger)){
+  buttons=0;lx=ly=0;left_trigger=right_trigger=0;++packet;
+ }
+ // 1.11 diagnostic (test mode only): every game read of the pad until 1.5 s after a pad command, with the guest
+ // caller, so a press that no read saw can be told apart from a press the game read and ignored.
+ if(REXCVAR_GET(ufc_test_input_trace)&&now<until+std::chrono::milliseconds(1350)){
+  static auto origin=Clock::now();
+  REXLOG_INFO("[ufc-input-trace] t={} serial={} caller={:08X} flags={:X} buttons={} packet={}",
+   std::chrono::duration_cast<std::chrono::milliseconds>(now-origin).count(),serial,uint32_t(ctx.lr),flags,buttons,packet);
+ }
  rex::input::X_INPUT_STATE state{};state.packet_number=packet;state.gamepad.buttons=buttons;state.gamepad.thumb_lx=lx;state.gamepad.thumb_ly=ly;
+ state.gamepad.left_trigger=left_trigger;state.gamepad.right_trigger=right_trigger;
  std::memcpy(base+ptr,&state,sizeof(state));ctx.r3.u64=0;
 }

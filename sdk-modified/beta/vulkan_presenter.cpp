@@ -11,11 +11,15 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cmath>
 #include <cstring>
+#include <map>
 #include <memory>
+#include <mutex>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -127,8 +131,111 @@ namespace shaders {
 
 REXCVAR_DEFINE_BOOL(ufc_fsr1, false, "UI/Presenter",
                     "UFC3MONS: upscale the game image with AMD FSR 1 (EASU) instead of bilinear");
+REXCVAR_DEFINE_BOOL(ufc_present_cpu_acquire, false, "UI/Presenter",
+                    "Wait for the swapchain image on the presenter thread");
+REXCVAR_DEFINE_BOOL(ufc_present_acquire_diagnostics, false, "Tests",
+                    "Log long swapchain acquire, wait, and present operations");
+REXCVAR_DECLARE(bool, ufc_present_separate_queue);
 
 namespace {
+// Keep the presenter layout compatible with the existing GPU plugin.
+std::mutex acquire_fences_mutex;
+std::unordered_map<const VulkanPresenter*, VkFence> acquire_fences;
+
+VkFence GetAcquireFence(const VulkanPresenter* presenter,
+                        const VulkanDevice::Functions& dfn, VkDevice device) {
+  std::lock_guard lock(acquire_fences_mutex);
+  auto [entry, inserted] = acquire_fences.try_emplace(presenter, VK_NULL_HANDLE);
+  if (inserted) {
+    VkFenceCreateInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+    if (dfn.vkCreateFence(device, &info, nullptr, &entry->second) != VK_SUCCESS) {
+      entry->second = VK_NULL_HANDLE;
+      REXLOG_WARN("VulkanPresenter: Could not create the swapchain acquire fence; using the semaphore");
+    } else {
+      REXLOG_INFO("VulkanPresenter: Swapchain acquire fence active");
+    }
+  }
+  return entry->second;
+}
+
+void DestroyAcquireFence(const VulkanPresenter* presenter,
+                         const VulkanDevice::Functions& dfn, VkDevice device) {
+  std::lock_guard lock(acquire_fences_mutex);
+  if (const auto entry = acquire_fences.find(presenter); entry != acquire_fences.end()) {
+    if (entry->second != VK_NULL_HANDLE) dfn.vkDestroyFence(device, entry->second, nullptr);
+    acquire_fences.erase(entry);
+  }
+}
+
+// The previous present has consumed this semaphore when the same swapchain image
+// has been acquired again. Keep these resources outside the presenter's ABI.
+struct SeparatePresentState {
+  uint32_t family;
+  std::vector<VkSemaphore> image_semaphores;
+};
+std::mutex separate_present_mutex;
+std::map<std::pair<VkDevice, VkSwapchainKHR>, SeparatePresentState> separate_present;
+
+VkSemaphore GetSeparatePresentSemaphore(const VulkanDevice& device, VkSwapchainKHR swapchain,
+                                        uint32_t family, size_t image_count, uint32_t image_index) {
+  if (!REXCVAR_GET(ufc_present_separate_queue) ||
+      family != device.queue_family_graphics_compute() ||
+      device.queue_families()[family].queues.size() < 2) {
+    return VK_NULL_HANDLE;
+  }
+  std::lock_guard lock(separate_present_mutex);
+  auto [entry, inserted] = separate_present.try_emplace(
+      std::make_pair(device.device(), swapchain), SeparatePresentState{family, {}});
+  auto& semaphores = entry->second.image_semaphores;
+  if (inserted) {
+    const auto& dfn = device.functions();
+    VkSemaphoreCreateInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+    semaphores.reserve(image_count);
+    for (size_t i = 0; i < image_count; ++i) {
+      VkSemaphore semaphore = VK_NULL_HANDLE;
+      if (dfn.vkCreateSemaphore(device.device(), &info, nullptr, &semaphore) != VK_SUCCESS) {
+        for (VkSemaphore allocated : semaphores) {
+          dfn.vkDestroySemaphore(device.device(), allocated, nullptr);
+        }
+        semaphores.clear();
+        REXLOG_WARN("VulkanPresenter: Could not allocate the separate present semaphores");
+        return VK_NULL_HANDLE;
+      }
+      semaphores.push_back(semaphore);
+    }
+    REXLOG_INFO("VulkanPresenter: Separate present queue active family={} index=1 images={}",
+                family, image_count);
+  }
+  return semaphores.empty() ? VK_NULL_HANDLE : semaphores[image_index];
+}
+
+void DestroyPresentedSwapchain(const VulkanDevice& device, VkSwapchainKHR swapchain) {
+  std::vector<VkSemaphore> semaphores;
+  uint32_t family = 0;
+  if (REXCVAR_GET(ufc_present_separate_queue)) {
+    std::lock_guard lock(separate_present_mutex);
+    const auto entry = separate_present.find(std::make_pair(device.device(), swapchain));
+    if (entry != separate_present.end()) {
+      family = entry->second.family;
+      semaphores = std::move(entry->second.image_semaphores);
+      separate_present.erase(entry);
+    }
+  }
+  if (!semaphores.empty()) {
+    const auto queue = device.AcquireQueue(family, 1);
+    const auto wait_idle = reinterpret_cast<PFN_vkQueueWaitIdle>(
+        device.vulkan_instance()->functions().vkGetDeviceProcAddr(device.device(), "vkQueueWaitIdle"));
+    if (wait_idle) wait_idle(queue.queue());
+  }
+  const auto& dfn = device.functions();
+  dfn.vkDestroySwapchainKHR(device.device(), swapchain, nullptr);
+  for (VkSemaphore semaphore : semaphores) {
+    dfn.vkDestroySemaphore(device.device(), semaphore, nullptr);
+  }
+}
+
 // UFC3MONS: state of the FSR 1 path, kept outside the presenter class so its layout
 // (shared with rexgpu-xenos and the game executables) does not change.
 struct UfcFsr {
@@ -334,6 +441,7 @@ VulkanPresenter::~VulkanPresenter() {
   if (paint_context_.swapchain_render_pass != VK_NULL_HANDLE) {
     dfn.vkDestroyRenderPass(device, paint_context_.swapchain_render_pass, nullptr);
   }
+  DestroyAcquireFence(this, dfn, device);
 
   for (const PaintContext::UISetupCommandBuffer& ui_setup_command_buffer :
        paint_context_.ui_setup_command_buffers) {
@@ -889,7 +997,7 @@ VulkanPresenter::ConnectOrReconnectPaintingToSurfaceFromUIThread(Surface& new_su
         paint_context_.swapchain_extent, paint_context_.swapchain_is_fifo, surface_unusable);
     // Destroy the old swapchain that may be retired now.
     if (old_swapchain != VK_NULL_HANDLE) {
-      dfn.vkDestroySwapchainKHR(device, old_swapchain, nullptr);
+      DestroyPresentedSwapchain(*vulkan_device_, old_swapchain);
     }
     if (paint_context_.swapchain == VK_NULL_HANDLE) {
       // Couldn't create the swapchain for the existing surface - start over.
@@ -1565,8 +1673,7 @@ VkSwapchainKHR VulkanPresenter::PaintContext::PrepareForSwapchainRetirement() {
 void VulkanPresenter::PaintContext::DestroySwapchainAndVulkanSurface() {
   VkSwapchainKHR old_swapchain = PrepareForSwapchainRetirement();
   if (old_swapchain != VK_NULL_HANDLE) {
-    vulkan_device->functions().vkDestroySwapchainKHR(vulkan_device->device(), old_swapchain,
-                                                     nullptr);
+    DestroyPresentedSwapchain(*vulkan_device, old_swapchain);
   }
   present_queue_family = UINT32_MAX;
   if (vulkan_surface != VK_NULL_HANDLE) {
@@ -1685,13 +1792,36 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_draw
   // safe to return early from this function in case of an error.
 
   VkSemaphore acquire_semaphore = paint_submission.acquire_semaphore();
+  VkFence acquire_fence = VK_NULL_HANDLE;
+  if (REXCVAR_GET(ufc_present_cpu_acquire)) {
+    acquire_fence = GetAcquireFence(this, dfn, device);
+    if (acquire_fence != VK_NULL_HANDLE &&
+        dfn.vkResetFences(device, 1, &acquire_fence) != VK_SUCCESS) {
+      REXLOG_ERROR("VulkanPresenter: Failed to reset the swapchain acquire fence");
+      return PaintResult::kGpuLostResponsible;
+    }
+  }
+  const bool acquire_on_cpu = acquire_fence != VK_NULL_HANDLE;
+  using PresentClock = std::chrono::steady_clock;
+  const bool report_acquire = REXCVAR_GET(ufc_present_acquire_diagnostics);
+  const auto stamp = [report_acquire] {
+    return report_acquire ? PresentClock::now() : PresentClock::time_point{};
+  };
+  const auto acquire_start = stamp();
   uint32_t swapchain_image_index;
   VkResult acquire_result =
-      dfn.vkAcquireNextImageKHR(device, paint_context_.swapchain, UINT64_MAX, acquire_semaphore,
-                                VK_NULL_HANDLE, &swapchain_image_index);
+      dfn.vkAcquireNextImageKHR(device, paint_context_.swapchain, UINT64_MAX,
+                                acquire_on_cpu ? VK_NULL_HANDLE : acquire_semaphore,
+                                acquire_fence, &swapchain_image_index);
+  const auto acquire_end = stamp();
   switch (acquire_result) {
     case VK_SUCCESS:
     case VK_SUBOPTIMAL_KHR:
+      if (acquire_on_cpu &&
+          dfn.vkWaitForFences(device, 1, &acquire_fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS) {
+        REXLOG_ERROR("VulkanPresenter: Failed to wait for the swapchain acquire fence");
+        return PaintResult::kGpuLostResponsible;
+      }
       break;
     case VK_ERROR_DEVICE_LOST:
       REXLOG_ERROR(
@@ -1711,6 +1841,7 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_draw
       REXLOG_ERROR("VulkanPresenter: Failed to acquire the swapchain image");
       return PaintResult::kNotPresented;
   }
+  const auto wait_end = stamp();
 
   // Non-zero extents needed for both the viewport (width must not be zero) and
   // the guest output rectangle.
@@ -2339,13 +2470,19 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_draw
     paint_context_.ui_setup_command_buffer_current_index = SIZE_MAX;
   }
   command_buffers[command_buffer_count++] = draw_command_buffer;
-  VkSemaphore present_semaphore = paint_submission.present_semaphore();
+  const VkSemaphore separate_semaphore = GetSeparatePresentSemaphore(
+      *vulkan_device_, paint_context_.swapchain, paint_context_.present_queue_family,
+      paint_context_.swapchain_images.size(), swapchain_image_index);
+  const uint32_t present_queue_index = separate_semaphore != VK_NULL_HANDLE ? 1 : 0;
+  VkSemaphore present_semaphore = separate_semaphore != VK_NULL_HANDLE
+                                     ? separate_semaphore
+                                     : paint_submission.present_semaphore();
   VkSubmitInfo submit_info;
   submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
   submit_info.pNext = nullptr;
-  submit_info.waitSemaphoreCount = 1;
-  submit_info.pWaitSemaphores = &acquire_semaphore;
-  submit_info.pWaitDstStageMask = &acquire_semaphore_wait_stage;
+  submit_info.waitSemaphoreCount = acquire_on_cpu ? 0 : 1;
+  submit_info.pWaitSemaphores = acquire_on_cpu ? nullptr : &acquire_semaphore;
+  submit_info.pWaitDstStageMask = acquire_on_cpu ? nullptr : &acquire_semaphore_wait_stage;
   submit_info.commandBufferCount = command_buffer_count;
   submit_info.pCommandBuffers = command_buffers;
   submit_info.signalSemaphoreCount = 1;
@@ -2402,10 +2539,27 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_draw
   present_info.pImageIndices = &swapchain_image_index;
   present_info.pResults = nullptr;
   VkResult present_result;
+  const auto lock_start = stamp();
+  auto lock_end = lock_start;
+  auto present_end = lock_start;
   {
     const VulkanDevice::Queue::Acquisition queue_acquisition =
-        vulkan_device_->AcquireQueue(paint_context_.present_queue_family, 0);
+        vulkan_device_->AcquireQueue(paint_context_.present_queue_family, present_queue_index);
+    lock_end = stamp();
     present_result = dfn.vkQueuePresentKHR(queue_acquisition.queue(), &present_info);
+    present_end = stamp();
+  }
+  if (report_acquire) {
+    using Milliseconds = std::chrono::duration<double, std::milli>;
+    const double acquire_ms = Milliseconds(acquire_end - acquire_start).count();
+    const double fence_ms = Milliseconds(wait_end - acquire_end).count();
+    const double lock_ms = Milliseconds(lock_end - lock_start).count();
+    const double present_ms = Milliseconds(present_end - lock_end).count();
+    if (acquire_ms + fence_ms + lock_ms + present_ms > 4.0) {
+      REXLOG_INFO("[ufc-present-acquire] cpu_fence={} acquire_ms={:.3f} fence_ms={:.3f} "
+                  "queue_lock_ms={:.3f} present_ms={:.3f}",
+                  acquire_on_cpu, acquire_ms, fence_ms, lock_ms, present_ms);
+    }
   }
   switch (present_result) {
     case VK_SUCCESS:

@@ -161,3 +161,108 @@ REX_HOOK_RAW(sub_822F5590) {
   if (REXCVAR_GET(ufc_training_reward_diagnostics))
     REXLOG_INFO("[ufc-creds-cheat] before={} game_result={} doubled={} max={}", before, after, int32_t(doubled), maximum);
 }
+
+// Cheats "Max Skill Training" and "Multi-Skill Training" (Career training sessions). Default OFF.
+//
+// Guest code (same addresses in Reborn and Original), found on the ROG Ally:
+//  sub_822FD550  applies a finished session: for the 4 attributes and the 18 skills (offense and
+//                defense of 9 areas) it reads the current value, asks sub_822FD048 for the gain and
+//                calls the fighter's setter (vtable +36 attributes, +44 skills).
+//  sub_822FD048  (session, column 0..21, current, cap level) -> gain. The base gain comes from the
+//                session's table (career_training.bin): s16 at session + 2 * (((column * 14 + activity)
+//                * 4 + grade) + 378), or + 1610 for a repeated activity. 999 means "this activity does
+//                not train this column" (gain 0); negative values are penalties. sub_822FCBE0 adds a
+//                bonus from the level bracket of the current value.
+//  The setters clamp current + gain to the game's own [min, max] for the fighter (sub_822EA518 and
+//  sub_822E9E60), the "DEPOIS/MÁX" column of the result screen, and the result screen preview
+//  (sub_82B0DA80, sub_82B0DB10, sub_82B0DEA0) calls sub_822FD048 too, so it shows the same values.
+//
+// Max Skill Training: every column the activity trains (a positive table gain) gets a gain of 120,
+//  the largest skill value the game stores (sub_822F3600 clamps to 120); the setter then stops it at
+//  the fighter's maximum, so a single session takes all of the activity's skills to their maximum.
+//  Penalties and untrained columns stay as the game computes them.
+// Multi-Skill Training: the columns the activity does not train (999) or penalizes get the gain of
+//  the activity that trains that column best, computed by the game's own function at the same grade
+//  and repeat state, so one session raises all 22 values. With Max Skill Training on as well, all of
+//  them reach their maximum. The game's table has no grouping above the activity, so the "category"
+//  of a session is the activity's own column set (fully covered by Max Skill Training alone).
+REXCVAR_DEFINE_BOOL(ufc_max_skill_training, false, "Cheats",
+                    "Career training: one session takes the activity's skills to their maximum; default OFF");
+REXCVAR_DEFINE_BOOL(ufc_multi_skill_training, false, "Cheats",
+                    "Career training: one session also raises the skills the activity does not train; default OFF");
+
+extern "C" void __imp__sub_822FD048(PPCContext& ctx, uint8_t* base);
+
+namespace {
+constexpr int kTrainingActivities = 14, kTrainingColumns = 22, kTrainingGrades = 4;
+constexpr int16_t kUntrained = 999;
+constexpr int32_t kLargestSkillGain = 120;
+
+bool CheatEnabled(const char* key, bool cvar) {
+  const int file = CheatFromFile(key);
+  return file >= 0 ? file == 1 : cvar;
+}
+int16_t TableGain(uint8_t* base, uint32_t session, int column, int activity, int grade, bool repeat) {
+  const uint32_t index = uint32_t((column * kTrainingActivities + activity) * kTrainingGrades + grade);
+  return int16_t(REX_LOAD_U16(session + 2 * (index + (repeat ? 1610u : 378u))));
+}
+}  // namespace
+
+REX_HOOK_RAW(sub_822FD048) {
+  const uint32_t session = ctx.r3.u32;
+  const int column = int(int32_t(ctx.r4.u32));
+  const PPCRegister current = ctx.r5, cap = ctx.r6;
+  // The original always runs first; with both cheats off nothing else happens.
+  __imp__sub_822FD048(ctx, base);
+  const bool max_skill = CheatEnabled("max_skill_training", REXCVAR_GET(ufc_max_skill_training));
+  const bool multi_skill = CheatEnabled("multi_skill_training", REXCVAR_GET(ufc_multi_skill_training));
+  if ((!max_skill && !multi_skill) || !session) return;
+  const int activity = int(int32_t(REX_LOAD_U32(session + 4)));
+  const uint32_t repeat_flag = REX_LOAD_U32(session + 12);
+  const int grade = int(int32_t(REX_LOAD_U32(session + 16)));
+  if (activity < 0 || activity >= kTrainingActivities || grade < 0 || grade >= kTrainingGrades ||
+      column < 0 || column >= kTrainingColumns || repeat_flag > 1)
+    return;
+  const bool repeat = repeat_flag != 0;
+  const int32_t game_gain = int32_t(ctx.r3.u32);
+  const int16_t own = TableGain(base, session, column, activity, grade, repeat);
+  int32_t gain = game_gain;
+  const char* why = nullptr;
+  if (own != kUntrained && own > 0) {
+    if (max_skill) gain = kLargestSkillGain, why = "max";
+  } else if (multi_skill) {
+    int best_activity = -1;
+    int16_t best = 0;
+    for (int a = 0; a < kTrainingActivities; ++a) {
+      const int16_t g = TableGain(base, session, column, a, grade, repeat);
+      if (g != kUntrained && g > best) best = g, best_activity = a;
+    }
+    if (best_activity >= 0) {
+      if (max_skill) {
+        gain = kLargestSkillGain;
+      } else {
+        // The game's own gain for that activity (level bracket and clamps included): a second
+        // ordinary call, which preserves the non-volatile registers like the first one.
+        REX_STORE_U32(session + 4, uint32_t(best_activity));
+        ctx.r3.u64 = session;
+        ctx.r4.u64 = uint64_t(int64_t(column));
+        ctx.r5 = current;
+        ctx.r6 = cap;
+        __imp__sub_822FD048(ctx, base);
+        gain = int32_t(ctx.r3.u32);
+        REX_STORE_U32(session + 4, uint32_t(activity));
+      }
+      why = "multi";
+    }
+  }
+  if (!why) return;
+  ctx.r3.u64 = uint64_t(int64_t(gain));
+  if (REXCVAR_GET(ufc_training_reward_diagnostics)) {
+    static unsigned events = 0;
+    if (events < 256) {
+      ++events;
+      REXLOG_INFO("[ufc-skill-training] activity={} grade={} repeat={} column={} current={} game_gain={} gain={} ({})",
+                  activity, grade, repeat_flag, column, int32_t(current.u32), game_gain, gain, why);
+    }
+  }
+}

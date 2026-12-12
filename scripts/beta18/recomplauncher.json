@@ -1,0 +1,1227 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "UFC3MONS",
+  "repo": "monscriser/UFC3MONS",
+  "inputs": [
+    {
+      "id": "game",
+      "role": "game",
+      "label": "UFC Undisputed 3: Original ISO or extracted Original/Reborn folder",
+      "help": "Select your Original Xbox 360 ISO, or the extracted Original or Reborn folder containing default.xex.",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "iso"
+          ]
+        },
+        {
+          "type": "folder"
+        }
+      ],
+      "check": {
+        "ids": [
+          "5451087D"
+        ]
+      }
+    }
+  ],
+  "start": {
+    "program": [
+      "UFC3.exe",
+      "UFC3MONS-Linux-x86_64.AppImage"
+    ],
+    "args": [
+      "--play",
+      "--game",
+      "{input:game}"
+    ]
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [
+        {
+          "path": "{data}/config/launcher.ini"
+        }
+      ],
+      "new": {
+        "Launcher/settings_schema_version": "3"
+      },
+      "ensure": {
+        "Launcher/settings_schema_version": "3"
+      }
+    }
+  ],
+  "groups": [
+    {
+      "id": "Video"
+    },
+    {
+      "id": "Language"
+    },
+    {
+      "id": "Controls"
+    },
+    {
+      "id": "Trophies"
+    },
+    {
+      "id": "Cheats",
+      "advanced": true
+    },
+    {
+      "id": "Diagnostics",
+      "advanced": true
+    }
+  ],
+  "settings": [
+    {
+      "id": "renderer",
+      "label": "Renderer",
+      "help": "Vulkan Native is recommended. Vulkan Legacy is the compatibility mode.",
+      "group": "Video",
+      "choices": [
+        {
+          "label": "Vulkan Native - Recommended",
+          "set": {
+            "Launcher/renderer": "native",
+            "Launcher/native_default": "1"
+          }
+        },
+        {
+          "label": "Vulkan Legacy - Compatibility",
+          "set": {
+            "Launcher/renderer": "xenos",
+            "Launcher/native_default": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "Launcher/renderer": "native"
+      }
+    },
+    {
+      "id": "display_mode_native",
+      "label": "Display mode",
+      "group": "Video",
+      "choices": [
+        {
+          "label": "Window",
+          "set": {
+            "Launcher/native_fullscreen": "0",
+            "Launcher/exclusive_fullscreen": "0"
+          }
+        },
+        {
+          "label": "Borderless fullscreen",
+          "set": {
+            "Launcher/native_fullscreen": "1",
+            "Launcher/exclusive_fullscreen": "0"
+          }
+        },
+        {
+          "label": "Fullscreen",
+          "set": {
+            "Launcher/native_fullscreen": "1",
+            "Launcher/exclusive_fullscreen": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "Launcher/native_fullscreen": "1",
+        "Launcher/exclusive_fullscreen": "0"
+      },
+      "when": {
+        "Launcher/renderer": "native"
+      }
+    },
+    {
+      "id": "display_mode_legacy",
+      "label": "Display mode",
+      "group": "Video",
+      "choices": [
+        {
+          "label": "Window",
+          "set": {
+            "Launcher/fullscreen": "0",
+            "Launcher/exclusive_fullscreen": "0"
+          }
+        },
+        {
+          "label": "Borderless fullscreen",
+          "set": {
+            "Launcher/fullscreen": "1",
+            "Launcher/exclusive_fullscreen": "0"
+          }
+        },
+        {
+          "label": "Fullscreen",
+          "set": {
+            "Launcher/fullscreen": "1",
+            "Launcher/exclusive_fullscreen": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "Launcher/fullscreen": "1",
+        "Launcher/exclusive_fullscreen": "0"
+      },
+      "when": {
+        "Launcher/renderer": "xenos"
+      }
+    },
+    {
+      "id": "native_internal",
+      "label": "Resolution",
+      "help": "Higher looks sharper and works the graphics card harder.",
+      "group": "Video",
+      "choices": [
+        {
+          "label": "540p",
+          "set": {
+            "Launcher/native_internal": "0"
+          }
+        },
+        {
+          "label": "720p",
+          "set": {
+            "Launcher/native_internal": "1"
+          }
+        },
+        {
+          "label": "900p",
+          "set": {
+            "Launcher/native_internal": "2"
+          }
+        },
+        {
+          "label": "1080p",
+          "set": {
+            "Launcher/native_internal": "3"
+          }
+        },
+        {
+          "label": "1440p",
+          "set": {
+            "Launcher/native_internal": "4"
+          }
+        },
+        {
+          "label": "2160p",
+          "set": {
+            "Launcher/native_internal": "5"
+          }
+        }
+      ],
+      "defaults": {
+        "Launcher/native_internal": "1"
+      },
+      "when": {
+        "Launcher/renderer": "native"
+      }
+    },
+    {
+      "id": "output",
+      "label": "Resolution",
+      "help": "Higher looks sharper and works the graphics card harder.",
+      "group": "Video",
+      "choices": [
+        {
+          "label": "720p",
+          "set": {
+            "Launcher/output": "0"
+          }
+        },
+        {
+          "label": "1080p",
+          "set": {
+            "Launcher/output": "1"
+          }
+        },
+        {
+          "label": "1440p",
+          "set": {
+            "Launcher/output": "2"
+          }
+        },
+        {
+          "label": "2160p",
+          "set": {
+            "Launcher/output": "3"
+          }
+        }
+      ],
+      "defaults": {
+        "Launcher/output": "0"
+      },
+      "when": {
+        "Launcher/renderer": "xenos"
+      }
+    },
+    {
+      "id": "native_fsr1",
+      "label": "AMD FSR 1 upscaling",
+      "help": "Sharpens the picture when the game's resolution is lower than the screen's.",
+      "group": "Video",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "Launcher/native_fsr1": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "Launcher/native_fsr1": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "Launcher/native_fsr1": "0"
+      },
+      "when": {
+        "Launcher/renderer": "native"
+      }
+    },
+    {
+      "id": "fsr1",
+      "label": "AMD FSR 1 upscaling (lower graphics card use)",
+      "help": "The game draws at 720p and upscales the image to the chosen resolution. Does not work on 16:10 screens, such as the Steam Deck.",
+      "group": "Video",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "Launcher/fsr1": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "Launcher/fsr1": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "Launcher/fsr1": "0"
+      },
+      "when": {
+        "Launcher/renderer": "xenos"
+      }
+    },
+    {
+      "id": "fps",
+      "label": "Show FPS counter",
+      "help": "The game always runs at 60 FPS. Any higher and the fight would speed up.",
+      "group": "Video",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "Launcher/fps": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "Launcher/fps": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "Launcher/fps": "1"
+      }
+    },
+    {
+      "id": "native_present_mode",
+      "label": "VSync",
+      "help": "Mailbox responds quickly without tearing. FIFO is slightly slower. Off is the quickest, but the picture may tear.",
+      "group": "Video",
+      "choices": [
+        {
+          "label": "Mailbox (recommended)",
+          "set": {
+            "Launcher/native_present_mode": "0"
+          }
+        },
+        {
+          "label": "FIFO",
+          "set": {
+            "Launcher/native_present_mode": "1"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "Launcher/native_present_mode": "2"
+          }
+        }
+      ],
+      "defaults": {
+        "Launcher/native_present_mode": "0"
+      },
+      "when": {
+        "Launcher/renderer": "native"
+      }
+    },
+    {
+      "id": "present_mode",
+      "label": "VSync",
+      "help": "Mailbox responds quickly without tearing. FIFO is slightly slower. Off is the quickest, but the picture may tear.",
+      "group": "Video",
+      "choices": [
+        {
+          "label": "Mailbox (recommended)",
+          "set": {
+            "Launcher/present_mode": "0"
+          }
+        },
+        {
+          "label": "FIFO",
+          "set": {
+            "Launcher/present_mode": "1"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "Launcher/present_mode": "2"
+          }
+        }
+      ],
+      "defaults": {
+        "Launcher/present_mode": "0"
+      },
+      "when": {
+        "Launcher/renderer": "xenos"
+      }
+    },
+    {
+      "id": "texture_filter",
+      "label": "Texture filtering (anisotropic)",
+      "help": "Keeps the floor and canvas sharp when seen at an angle. Costs little.",
+      "group": "Video",
+      "choices": [
+        {
+          "label": "As the game asks",
+          "set": {
+            "Launcher/texture_filter": "0"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "Launcher/texture_filter": "1"
+          }
+        },
+        {
+          "label": "2x",
+          "set": {
+            "Launcher/texture_filter": "2"
+          }
+        },
+        {
+          "label": "4x (default)",
+          "set": {
+            "Launcher/texture_filter": "3"
+          }
+        },
+        {
+          "label": "8x",
+          "set": {
+            "Launcher/texture_filter": "4"
+          }
+        },
+        {
+          "label": "16x",
+          "set": {
+            "Launcher/texture_filter": "5"
+          }
+        }
+      ],
+      "defaults": {
+        "Launcher/texture_filter": "3"
+      }
+    },
+    {
+      "id": "shadows",
+      "label": "Shadows",
+      "help": "Higher resolution shadows have sharper edges.",
+      "group": "Video",
+      "choices": [
+        {
+          "label": "Original",
+          "set": {
+            "Launcher/shadows": "0"
+          }
+        },
+        {
+          "label": "High",
+          "set": {
+            "Launcher/shadows": "1"
+          }
+        },
+        {
+          "label": "Very high",
+          "set": {
+            "Launcher/shadows": "2"
+          }
+        }
+      ],
+      "defaults": {
+        "Launcher/shadows": "0"
+      },
+      "when": {
+        "Launcher/renderer": "native"
+      }
+    },
+    {
+      "id": "antialiasing",
+      "label": "Anti-aliasing",
+      "help": "SMAA keeps more detail and FXAA is lighter. MSAA gives the cleanest edges, but the GPU works much harder, and it does not work with frame generation. DLSS, FSR 3.1 and XeSS need their files installed.",
+      "group": "Video",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "Launcher/antialiasing": "0"
+          }
+        },
+        {
+          "label": "FXAA",
+          "set": {
+            "Launcher/antialiasing": "1"
+          }
+        },
+        {
+          "label": "SMAA",
+          "set": {
+            "Launcher/antialiasing": "2"
+          }
+        },
+        {
+          "label": "MSAA 2x",
+          "set": {
+            "Launcher/antialiasing": "6"
+          }
+        },
+        {
+          "label": "MSAA 4x",
+          "set": {
+            "Launcher/antialiasing": "7"
+          }
+        },
+        {
+          "label": "NVIDIA DLSS (needs an RTX card)",
+          "set": {
+            "Launcher/antialiasing": "3"
+          }
+        },
+        {
+          "label": "AMD FSR 3.1",
+          "set": {
+            "Launcher/antialiasing": "4"
+          }
+        },
+        {
+          "label": "Intel XeSS",
+          "set": {
+            "Launcher/antialiasing": "5"
+          }
+        }
+      ],
+      "defaults": {
+        "Launcher/antialiasing": "2"
+      },
+      "when": {
+        "Launcher/renderer": "native"
+      }
+    },
+    {
+      "id": "upscaling_dlss",
+      "label": "Upscaling mode (NVIDIA DLSS)",
+      "help": "Native draws the game at the chosen resolution. The other modes draw at a lower resolution and enlarge the picture.",
+      "group": "Video",
+      "choices": [
+        {
+          "label": "Native (best picture)",
+          "set": {
+            "Launcher/upscaling": "0"
+          }
+        },
+        {
+          "label": "Quality",
+          "set": {
+            "Launcher/upscaling": "1"
+          }
+        },
+        {
+          "label": "Balanced",
+          "set": {
+            "Launcher/upscaling": "2"
+          }
+        },
+        {
+          "label": "Performance",
+          "set": {
+            "Launcher/upscaling": "3"
+          }
+        },
+        {
+          "label": "Ultra performance",
+          "set": {
+            "Launcher/upscaling": "4"
+          }
+        }
+      ],
+      "defaults": {
+        "Launcher/upscaling": "0"
+      },
+      "when": {
+        "Launcher/renderer": "native",
+        "Launcher/antialiasing": "3"
+      }
+    },
+    {
+      "id": "upscaling_fsr",
+      "label": "Upscaling mode (AMD FSR 3.1)",
+      "help": "Native draws the game at the chosen resolution. The other modes draw at a lower resolution and enlarge the picture.",
+      "group": "Video",
+      "choices": [
+        {
+          "label": "Native (best picture)",
+          "set": {
+            "Launcher/upscaling": "0"
+          }
+        },
+        {
+          "label": "Quality",
+          "set": {
+            "Launcher/upscaling": "1"
+          }
+        },
+        {
+          "label": "Balanced",
+          "set": {
+            "Launcher/upscaling": "2"
+          }
+        },
+        {
+          "label": "Performance",
+          "set": {
+            "Launcher/upscaling": "3"
+          }
+        },
+        {
+          "label": "Ultra performance",
+          "set": {
+            "Launcher/upscaling": "4"
+          }
+        }
+      ],
+      "defaults": {
+        "Launcher/upscaling": "0"
+      },
+      "when": {
+        "Launcher/renderer": "native",
+        "Launcher/antialiasing": "4"
+      }
+    },
+    {
+      "id": "upscaling_xess",
+      "label": "Upscaling mode (Intel XeSS)",
+      "help": "Native draws the game at the chosen resolution. The other modes draw at a lower resolution and enlarge the picture.",
+      "group": "Video",
+      "choices": [
+        {
+          "label": "Native (best picture)",
+          "set": {
+            "Launcher/upscaling": "0"
+          }
+        },
+        {
+          "label": "Quality",
+          "set": {
+            "Launcher/upscaling": "1"
+          }
+        },
+        {
+          "label": "Balanced",
+          "set": {
+            "Launcher/upscaling": "2"
+          }
+        },
+        {
+          "label": "Performance",
+          "set": {
+            "Launcher/upscaling": "3"
+          }
+        },
+        {
+          "label": "Ultra performance",
+          "set": {
+            "Launcher/upscaling": "4"
+          }
+        }
+      ],
+      "defaults": {
+        "Launcher/upscaling": "0"
+      },
+      "when": {
+        "Launcher/renderer": "native",
+        "Launcher/antialiasing": "5"
+      }
+    },
+    {
+      "id": "frame_generation",
+      "label": "Frame generation (experimental)",
+      "help": "Creates frames between the ones the game draws. The fight speed does not change, but inputs take a little longer to show on screen. Does not work with MSAA.",
+      "group": "Video",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "Launcher/frame_generation": "0"
+          }
+        },
+        {
+          "label": "Saver: 30 to 60 FPS",
+          "set": {
+            "Launcher/frame_generation": "1"
+          }
+        },
+        {
+          "label": "Smoothness: 60 to 120 FPS (needs a 120 Hz display)",
+          "set": {
+            "Launcher/frame_generation": "2"
+          }
+        }
+      ],
+      "defaults": {
+        "Launcher/frame_generation": "0"
+      },
+      "when": {
+        "Launcher/renderer": "native"
+      }
+    },
+    {
+      "id": "generation_by",
+      "label": "Generation technology",
+      "help": "Applies when frame generation is on.",
+      "group": "Video",
+      "choices": [
+        {
+          "label": "AMD FSR",
+          "set": {
+            "Launcher/generation_by": "0"
+          }
+        },
+        {
+          "label": "NVIDIA DLSS (needs an RTX 40 card or newer)",
+          "set": {
+            "Launcher/generation_by": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "Launcher/generation_by": "0"
+      },
+      "when": {
+        "Launcher/renderer": "native"
+      }
+    },
+    {
+      "id": "game_language",
+      "label": "Game language",
+      "help": "Applies to the game's menus and text. Reborn fighter names stay in English.",
+      "group": "Language",
+      "choices": [
+        {
+          "label": "English",
+          "set": {
+            "Launcher/game_language": "0"
+          }
+        },
+        {
+          "label": "English",
+          "set": {
+            "Launcher/game_language": "1"
+          }
+        },
+        {
+          "label": "Español",
+          "set": {
+            "Launcher/game_language": "2"
+          }
+        },
+        {
+          "label": "Français",
+          "set": {
+            "Launcher/game_language": "3"
+          }
+        },
+        {
+          "label": "Italiano",
+          "set": {
+            "Launcher/game_language": "4"
+          }
+        },
+        {
+          "label": "Deutsch",
+          "set": {
+            "Launcher/game_language": "5"
+          }
+        }
+      ],
+      "defaults": {
+        "Launcher/game_language": "1"
+      }
+    },
+    {
+      "id": "button_icons",
+      "label": "Buttons on screen",
+      "help": "On Automatic, the game shows the buttons of the connected controller or the chosen keys. Applies to Vulkan Native.",
+      "group": "Controls",
+      "choices": [
+        {
+          "label": "Automatic",
+          "set": {
+            "Launcher/button_icons": "0"
+          }
+        },
+        {
+          "label": "Keyboard",
+          "set": {
+            "Launcher/button_icons": "1"
+          }
+        },
+        {
+          "label": "PlayStation",
+          "set": {
+            "Launcher/button_icons": "2"
+          }
+        },
+        {
+          "label": "Xbox / Steam",
+          "set": {
+            "Launcher/button_icons": "3"
+          }
+        },
+        {
+          "label": "Nintendo Switch",
+          "set": {
+            "Launcher/button_icons": "4"
+          }
+        }
+      ],
+      "defaults": {
+        "Launcher/button_icons": "0"
+      }
+    },
+    {
+      "id": "keyboard",
+      "label": "Use keyboard",
+      "group": "Controls",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "Launcher/keyboard": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "Launcher/keyboard": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "Launcher/keyboard": "1"
+      }
+    },
+    {
+      "id": "mouse",
+      "label": "Mouse on right stick",
+      "group": "Controls",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "Launcher/mouse": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "Launcher/mouse": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "Launcher/mouse": "1"
+      }
+    },
+    {
+      "id": "sensitivity",
+      "label": "Mouse sensitivity",
+      "group": "Controls",
+      "slider": {
+        "key": "Launcher/sensitivity",
+        "min": 0.05,
+        "max": 5,
+        "step": 0.05,
+        "format": "%.2f"
+      },
+      "defaults": {
+        "Launcher/sensitivity": "1"
+      }
+    },
+    {
+      "id": "keybinds",
+      "label": "Keys",
+      "group": "Controls",
+      "help": "Each controller button with the keyboard and mouse keys that do the same.",
+      "bindings": {
+        "separator": ",",
+        "max": 4,
+        "actions": [
+          {
+            "label": "A / confirm",
+            "key": "Launcher/keybind_a"
+          },
+          {
+            "label": "B / back",
+            "key": "Launcher/keybind_b"
+          },
+          {
+            "label": "X",
+            "key": "Launcher/keybind_x"
+          },
+          {
+            "label": "Y",
+            "key": "Launcher/keybind_y"
+          },
+          {
+            "label": "Left trigger",
+            "key": "Launcher/keybind_left_trigger"
+          },
+          {
+            "label": "Right trigger",
+            "key": "Launcher/keybind_right_trigger"
+          },
+          {
+            "label": "LB",
+            "key": "Launcher/keybind_left_shoulder"
+          },
+          {
+            "label": "RB",
+            "key": "Launcher/keybind_right_shoulder"
+          },
+          {
+            "label": "Left stick: up",
+            "key": "Launcher/keybind_lstick_up"
+          },
+          {
+            "label": "Left stick: down",
+            "key": "Launcher/keybind_lstick_down"
+          },
+          {
+            "label": "Left stick: left",
+            "key": "Launcher/keybind_lstick_left"
+          },
+          {
+            "label": "Left stick: right",
+            "key": "Launcher/keybind_lstick_right"
+          },
+          {
+            "label": "L3 (left stick click)",
+            "key": "Launcher/keybind_lstick_press"
+          },
+          {
+            "label": "R3 (right stick click)",
+            "key": "Launcher/keybind_rstick_press"
+          },
+          {
+            "label": "Right stick: up",
+            "key": "Launcher/keybind_rstick_up"
+          },
+          {
+            "label": "Right stick: down",
+            "key": "Launcher/keybind_rstick_down"
+          },
+          {
+            "label": "Right stick: left",
+            "key": "Launcher/keybind_rstick_left"
+          },
+          {
+            "label": "Right stick: right",
+            "key": "Launcher/keybind_rstick_right"
+          },
+          {
+            "label": "D-pad: up",
+            "key": "Launcher/keybind_dpad_up"
+          },
+          {
+            "label": "D-pad: down",
+            "key": "Launcher/keybind_dpad_down"
+          },
+          {
+            "label": "D-pad: left",
+            "key": "Launcher/keybind_dpad_left"
+          },
+          {
+            "label": "D-pad: right",
+            "key": "Launcher/keybind_dpad_right"
+          },
+          {
+            "label": "Back",
+            "key": "Launcher/keybind_back"
+          },
+          {
+            "label": "Start / pause",
+            "key": "Launcher/keybind_start"
+          }
+        ]
+      },
+      "defaults": {
+        "Launcher/keybind_a": "Semicolon,Space",
+        "Launcher/keybind_b": "Quote,Backspace",
+        "Launcher/keybind_x": "L",
+        "Launcher/keybind_y": "P",
+        "Launcher/keybind_left_trigger": "Q,I",
+        "Launcher/keybind_right_trigger": "E,O",
+        "Launcher/keybind_left_shoulder": "1",
+        "Launcher/keybind_right_shoulder": "3",
+        "Launcher/keybind_lstick_up": "W",
+        "Launcher/keybind_lstick_down": "S",
+        "Launcher/keybind_lstick_left": "A",
+        "Launcher/keybind_lstick_right": "D",
+        "Launcher/keybind_lstick_press": "F",
+        "Launcher/keybind_rstick_press": "K",
+        "Launcher/keybind_rstick_up": "Up",
+        "Launcher/keybind_rstick_down": "Down",
+        "Launcher/keybind_rstick_left": "Left",
+        "Launcher/keybind_rstick_right": "Right",
+        "Launcher/keybind_dpad_up": "Shift+Up",
+        "Launcher/keybind_dpad_down": "Shift+Down",
+        "Launcher/keybind_dpad_left": "Shift+Left",
+        "Launcher/keybind_dpad_right": "Shift+Right",
+        "Launcher/keybind_back": "Z,Tab",
+        "Launcher/keybind_start": "X,Return"
+      }
+    },
+    {
+      "id": "trophy_notice",
+      "label": "Show a notice when one is unlocked",
+      "group": "Trophies",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "Launcher/trophy_notice": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "Launcher/trophy_notice": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "Launcher/trophy_notice": "1"
+      }
+    },
+    {
+      "id": "trophy_sound",
+      "label": "Sound",
+      "group": "Trophies",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "Launcher/trophy_sound": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "Launcher/trophy_sound": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "Launcher/trophy_sound": "1"
+      }
+    },
+    {
+      "id": "trophy_xbox",
+      "label": "Notice style",
+      "group": "Trophies",
+      "choices": [
+        {
+          "label": "UFC3MONS",
+          "set": {
+            "Launcher/trophy_xbox": "0"
+          }
+        },
+        {
+          "label": "Xbox 360",
+          "set": {
+            "Launcher/trophy_xbox": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "Launcher/trophy_xbox": "0"
+      }
+    },
+    {
+      "id": "full_training_rewards",
+      "label": "Full Training Rewards (Auto Mode)",
+      "help": "Training on AUTO pays the same as earning 4 stars in manual training.",
+      "group": "Cheats",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "Launcher/full_training_rewards": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "Launcher/full_training_rewards": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "Launcher/full_training_rewards": "0"
+      }
+    },
+    {
+      "id": "full_technique_rewards",
+      "label": "Maximum reward for learning/improving techniques (Auto)",
+      "help": "Learning or improving a move on AUTO gives 1000 points and the maximum reward.",
+      "group": "Cheats",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "Launcher/full_technique_rewards": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "Launcher/full_technique_rewards": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "Launcher/full_technique_rewards": "0"
+      }
+    },
+    {
+      "id": "max_skill_training",
+      "label": "Max skill in one training session",
+      "help": "One training session takes the skills it trains to the maximum the game allows.",
+      "group": "Cheats",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "Launcher/max_skill_training": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "Launcher/max_skill_training": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "Launcher/max_skill_training": "0"
+      }
+    },
+    {
+      "id": "multi_skill_training",
+      "label": "Train every skill at once",
+      "help": "Each session also improves the skills it does not train. Together with the option above, everything goes to the maximum.",
+      "group": "Cheats",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "Launcher/multi_skill_training": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "Launcher/multi_skill_training": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "Launcher/multi_skill_training": "0"
+      }
+    },
+    {
+      "id": "double_creds",
+      "label": "Double money (Creds earned from fights)",
+      "help": "Each Career fight pays double Creds, up to the game's limit.",
+      "group": "Cheats",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "Launcher/double_creds": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "Launcher/double_creds": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "Launcher/double_creds": "0"
+      }
+    },
+    {
+      "id": "write_logs",
+      "label": "Save logs to storage",
+      "help": "Turn on only to investigate a problem.",
+      "group": "Diagnostics",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "Launcher/write_logs": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "Launcher/write_logs": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "Launcher/write_logs": "0"
+      }
+    }
+  ],
+  "saves": [
+    "{data}/reborn/user",
+    "{data}/original/user"
+  ]
+}

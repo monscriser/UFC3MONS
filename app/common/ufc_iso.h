@@ -44,12 +44,12 @@ class DiscReader {
  }
  public:
  explicit DiscReader(const fs::path& path):in_(path,std::ios::binary){
-  if(!in_)throw std::runtime_error("Nao foi possivel abrir a ISO.");size_=fs::file_size(path);
+  if(!in_)throw std::runtime_error("Não foi possível abrir a ISO.");size_=fs::file_size(path);
   bool found=false;for(uint64_t b:{0ull,0xfb20ull,0x20600ull,0x2080000ull,0xfd90000ull}){
    if(b+65536+2048>size_)continue;auto header=Read(b+65536,2048);
    if(header.compare(0,20,"MICROSOFT*XBOX*MEDIA")==0){base_=b;Directory(U32(header.data()+20),U32(header.data()+24),{},0);found=true;break;}
   }
-  if(!found)throw std::runtime_error("A imagem nao e uma ISO Xbox 360 reconhecida.");
+  if(!found)throw std::runtime_error("A imagem não é uma ISO Xbox 360 reconhecida.");
  }
  const DiscIndex& Index()const{return index_;}
  // Reads one file of the image in place, in blocks.
@@ -59,10 +59,10 @@ class DiscReader {
  }
  void Copy(const DiscFile& file,const fs::path& output){
   // Caller uses a freshly created private directory, never an existing game folder.
-  if(fs::exists(output))throw std::runtime_error("Preparacao recusou substituir arquivo existente.");
-  fs::create_directories(output.parent_path());std::ofstream dest(output,std::ios::binary);if(!dest)throw std::runtime_error("Nao foi possivel criar arquivo preparado.");
+  if(fs::exists(output))throw std::runtime_error("Preparação recusou substituir arquivo existente.");
+  fs::create_directories(output.parent_path());std::ofstream dest(output,std::ios::binary);if(!dest)throw std::runtime_error("Não foi possível criar arquivo preparado.");
   in_.clear();in_.seekg(std::streamoff(file.offset));std::vector<char> block(1024*1024);uint64_t left=file.size;
-  while(left){auto n=size_t(std::min<uint64_t>(left,block.size()));in_.read(block.data(),n);if(size_t(in_.gcount())!=n)throw std::runtime_error("ISO: leitura incompleta durante preparacao.");dest.write(block.data(),n);if(!dest)throw std::runtime_error("Sem espaco ou erro ao preparar arquivos.");left-=n;}
+  while(left){auto n=size_t(std::min<uint64_t>(left,block.size()));in_.read(block.data(),n);if(size_t(in_.gcount())!=n)throw std::runtime_error("ISO: leitura incompleta durante preparação.");dest.write(block.data(),n);if(!dest)throw std::runtime_error("Sem espaço ou erro ao preparar arquivos.");left-=n;}
   dest.close();if(!dest)throw std::runtime_error("Falha ao concluir arquivo preparado.");
  }
 };
@@ -86,8 +86,26 @@ inline std::string IsoGuestHash(const fs::path& iso){
 // Selects an ISO to be played in place: validates it and creates only its data folder.
 inline Installation IsoInstallation(const fs::path& iso){
  if(!fs::is_regular_file(iso))throw std::runtime_error("Escolha o arquivo ISO.");
- if(IsoGuestHash(iso)!=OriginalGuestSHA)throw std::runtime_error("Esta ISO nao corresponde ao UFC3 Original suportado. Nada foi alterado.");
+ if(IsoGuestHash(iso)!=OriginalGuestSHA)throw std::runtime_error("Esta ISO não corresponde ao UFC3 Original suportado. Nada foi alterado.");
  auto shell=IsoShell(iso);fs::create_directories(shell);return {shell,{},iso};
+}
+inline Installation ResolveExplicitGame(const fs::path& selected) {
+  const auto path = fs::absolute(selected);
+  if (fs::is_directory(path) && HasGame(path)) return {path, {}};
+  if (fs::is_regular_file(path)) {
+    auto extension = U8(path.extension());
+    std::transform(extension.begin(), extension.end(), extension.begin(),
+                   [](unsigned char c) { return char(std::tolower(c)); });
+    if (extension == ".iso") return IsoInstallation(path);
+#ifdef _WIN32
+    const auto name = path.filename().native();
+    const bool is_xex = CompareStringOrdinal(name.c_str(), -1, L"default.xex", -1, TRUE) == CSTR_EQUAL;
+#else
+    const bool is_xex = path.filename() == "default.xex";
+#endif
+    if (is_xex && HasGame(path.parent_path())) return {path.parent_path(), {}};
+  }
+  throw std::runtime_error("--game: escolha uma pasta com default.xex, o próprio default.xex ou uma ISO Xbox 360.");
 }
 inline fs::path PrepareIso(const fs::path& iso,std::atomic<uint64_t>& done,std::atomic<uint64_t>& total){
  DiscReader disc(iso);const auto& index=disc.Index();total=index.total;done=0;
@@ -101,13 +119,13 @@ inline fs::path PrepareIso(const fs::path& iso,std::atomic<uint64_t>& done,std::
    for(const auto& file:index.files)if(!fs::is_regular_file(target/file.path)||fs::file_size(target/file.path)!=file.size)throw std::runtime_error("Arquivos preparados incompletos. Mova a pasta preparada para a Lixeira antes de preparar de novo.");
    done=total.load();return target;
   }
-  throw std::runtime_error("A pasta preparada ja existe e nao corresponde a esta ISO. Nenhum arquivo foi substituido.");
+  throw std::runtime_error("A pasta preparada já existe e não corresponde a esta ISO. Nenhum arquivo foi substituído.");
  }
- if(fs::space(parent).available<index.total+64*1024*1024)throw std::runtime_error("Espaco insuficiente para preparar a ISO (aproximadamente7GB).");
+ if(fs::space(parent).available<index.total+64*1024*1024)throw std::runtime_error("Espaço insuficiente para preparar a ISO (cerca de 7 GB).");
  auto staging=parent/(iso.stem().wstring()+L"-preparando-"+std::to_wstring(std::chrono::steady_clock::now().time_since_epoch().count()));
- if(!fs::create_directory(staging))throw std::runtime_error("Nao foi possivel criar a pasta de preparacao.");
+ if(!fs::create_directory(staging))throw std::runtime_error("Não foi possível criar a pasta de preparação.");
  // Validate the executable BEFORE extracting the full game. The ISO remains read-only.
- disc.Copy(*executable,staging/"default.xex");if(Hash(staging/"default.xex")!=OriginalGuestSHA)throw std::runtime_error("Esta ISO nao corresponde ao UFC3 Original suportado. Pasta parcial preservada.");done+=executable->size;
+ disc.Copy(*executable,staging/"default.xex");if(Hash(staging/"default.xex")!=OriginalGuestSHA)throw std::runtime_error("Esta ISO não corresponde ao UFC3 Original suportado. Pasta parcial preservada.");done+=executable->size;
  for(const auto& file:index.files){if(&file==&*executable)continue;disc.Copy(file,staging/file.path);done+=file.size;}
  AtomicText(staging/".ufc3mons-iso-source",U8(fs::weakly_canonical(iso))+"\n"+identity+"\n");
  fs::rename(staging,target);return target;

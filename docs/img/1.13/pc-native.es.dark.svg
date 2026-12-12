@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="544" viewBox="0 0 760 544" role="img" aria-labelledby="title desc"><title id="title">Vulkan Native: los mismos 60 FPS con menos GPU</title><desc id="desc">PC: Ryzen 7 5700X, RTX 5060 Ti, Windows 11 · Exhibición en Reborn, 1280×720, caché de shaders lista · media de 2 peleas</desc><style>.t{fill:#efefef;font:600 17px -apple-system,Segoe UI,Helvetica,Arial,sans-serif}.s{fill:#9c9c9c;font:12px -apple-system,Segoe UI,Helvetica,Arial,sans-serif}.p{fill:#efefef;font:600 13px -apple-system,Segoe UI,Helvetica,Arial,sans-serif}.l{fill:#efefef;font:13px -apple-system,Segoe UI,Helvetica,Arial,sans-serif}.v{fill:#efefef;font:600 12px -apple-system,Segoe UI,Helvetica,Arial,sans-serif}.g{stroke:#383838;stroke-width:1}.old{fill:#7a7a7a}.legacy{fill:#338ced}.native{fill:#e76624}.ally{fill:#338ced}.mx{fill:#338ced}.fg{fill:#e76624}</style>
+<text class="t" x="0" y="22">Vulkan Native: los mismos 60 FPS con menos GPU</text>
+<text class="s" x="0" y="42">PC: Ryzen 7 5700X, RTX 5060 Ti, Windows 11 · Exhibición en Reborn, 1280×720, caché de shaders lista · media de 2 peleas</text>
+<text class="p" x="0" y="82">Uso de la GPU a 60 FPS <tspan class="s">· más bajo es mejor</tspan></text>
+<line class="g" x1="190" y1="90" x2="190" y2="150"/>
+<text class="l" x="180" y="109" text-anchor="end">1.9 · Legacy</text>
+<path class="old" d="M190,94 h416.0 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-416.0 z"/>
+<text class="v" x="616.0" y="109">24,6 %</text>
+<text class="l" x="180" y="137" text-anchor="end">1.13 · Vulkan Native</text>
+<path class="native" d="M190,122 h281.4 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-281.4 z"/>
+<text class="v" x="481.4" y="137">16,8 %  -32 %</text>
+<text class="p" x="0" y="184">Consumo de la GPU a 60 FPS <tspan class="s">· más bajo es mejor</tspan></text>
+<line class="g" x1="190" y1="192" x2="190" y2="252"/>
+<text class="l" x="180" y="211" text-anchor="end">1.9 · Legacy</text>
+<path class="old" d="M190,196 h416.0 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-416.0 z"/>
+<text class="v" x="616.0" y="211">30,1 W</text>
+<text class="l" x="180" y="239" text-anchor="end">1.13 · Vulkan Native</text>
+<path class="native" d="M190,224 h323.8 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-323.8 z"/>
+<text class="v" x="523.8" y="239">23,5 W  -22 %</text>
+<text class="p" x="0" y="286">Memoria de vídeo <tspan class="s">· más bajo es mejor</tspan></text>
+<line class="g" x1="190" y1="294" x2="190" y2="354"/>
+<text class="l" x="180" y="313" text-anchor="end">1.9 · Legacy</text>
+<path class="old" d="M190,298 h416.0 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-416.0 z"/>
+<text class="v" x="616.0" y="313">1.272 MB</text>
+<text class="l" x="180" y="341" text-anchor="end">1.13 · Vulkan Native</text>
+<path class="native" d="M190,326 h242.9 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-242.9 z"/>
+<text class="v" x="442.9" y="341">748 MB  -41 %</text>
+<text class="p" x="0" y="388">Sin límite de FPS (pelea 1) <tspan class="s">· más alto es mejor</tspan></text>
+<line class="g" x1="190" y1="396" x2="190" y2="484"/>
+<text class="l" x="180" y="415" text-anchor="end">1.9 · Legacy</text>
+<path class="old" d="M190,400 h373.4 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-373.4 z"/>
+<text class="v" x="573.4" y="415">177 FPS</text>
+<text class="l" x="180" y="443" text-anchor="end">1.13 · Legacy</text>
+<path class="legacy" d="M190,428 h371.2 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-371.2 z"/>
+<text class="v" x="571.2" y="443">176 FPS</text>
+<text class="l" x="180" y="471" text-anchor="end">1.13 · Vulkan Native</text>
+<path class="native" d="M190,456 h416.0 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-416.0 z"/>
+<text class="v" x="616.0" y="471">197 FPS  +11 %</text>
+</svg>

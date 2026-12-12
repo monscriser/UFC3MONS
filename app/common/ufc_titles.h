@@ -9,6 +9,7 @@
 // The card package is opened for every fight after the class is chosen; on that open the matching variant is mounted
 // (flyweight → *_FLY, otherwise the base: original file in English, PT in Portuguese).
 #include "ufc_titles_data.h"
+#include "ufc_title_patch.h"
 #include "ufc_library.h"
 #include <rex/cvar.h>
 #include <rex/runtime.h>
@@ -40,30 +41,6 @@ struct State {
 inline State& Get() { static State s; return s; }
 inline std::atomic<bool> g_ready{false};
 
-inline std::filesystem::path Prepare(const std::filesystem::path& game, const ufc_titles_data::Variant& v) {
-  const auto source = game / "DAT/hud" / v.file;
-  if (!std::filesystem::is_regular_file(source) || ufc::Hash(source) != v.source) {
-    REXLOG_WARN("[ufc-titles] file={} variant={} applied=false reason=unrecognized_source preserving=true", v.file, v.name);
-    return {};
-  }
-  const auto target = ufc::Storage(game) / "compatibility/titles-v1" / (std::string(v.target) + ".pac");
-  if (!std::filesystem::exists(target)) {
-    std::ifstream in(source, std::ios::binary);
-    std::string bytes((std::istreambuf_iterator<char>(in)), {});
-    if (bytes.size() != v.file_size) return {};
-    for (size_t i = 0; i < v.run_count; ++i) {
-      const auto& r = v.runs[i];
-      bytes.replace(r.offset, r.size, reinterpret_cast<const char*>(ufc_titles_data::Blob + r.blob), r.size);
-    }
-    ufc::AtomicText(target, bytes);
-  }
-  if (!std::filesystem::is_regular_file(target) || ufc::Hash(target) != v.target) {
-    REXLOG_ERROR("[ufc-titles] file={} variant={} applied=false reason=signature_mismatch", v.file, v.name);
-    return {};
-  }
-  return target;
-}
-
 inline const ufc_titles_data::Variant* Find(const char* file, const char* name) {
   for (const auto& v : ufc_titles_data::Variants)
     if (std::string_view(v.file) == file && std::string_view(v.name) == name) return &v;
@@ -83,7 +60,7 @@ inline void Mount(rex::Runtime* runtime, const std::filesystem::path& game, int 
     if (pt) {
       for (const char* file : {"exh_ppv.pac", "exh_ufn.pac"}) {
         const auto* v = Find(file, "PT"); auto* entry = Entry(runtime, file);
-        const auto target = v ? Prepare(game, *v) : std::filesystem::path{};
+        const auto target = v ? ufc_title_patch::Prepare(game, *v, ufc_titles_data::Blob) : std::filesystem::path{};
         const bool ok = entry && !target.empty() && entry->OverrideReadOnlyFile(target);
         REXLOG_INFO("[ufc-titles] file={} variant=PT applied={}", file, ok);
       }
@@ -96,10 +73,10 @@ inline void Mount(rex::Runtime* runtime, const std::filesystem::path& game, int 
       c.file = cards[i]; c.entry = Entry(runtime, cards[i]);
       if (!c.entry) { REXLOG_WARN("[ufc-titles] file={} applied=false reason=no_entry", cards[i]); continue; }
       const auto* fly = Find(cards[i], pt ? "PT_FLY" : "EN_FLY");
-      c.fly = fly ? Prepare(game, *fly) : std::filesystem::path{};
+      c.fly = fly ? ufc_title_patch::Prepare(game, *fly, ufc_titles_data::Blob) : std::filesystem::path{};
       if (pt) {
         const auto* base = Find(cards[i], "PT");
-        c.base = base ? Prepare(game, *base) : std::filesystem::path{};
+        c.base = base ? ufc_title_patch::Prepare(game, *base, ufc_titles_data::Blob) : std::filesystem::path{};
         if (c.base.empty() || !c.entry->OverrideReadOnlyFile(c.base)) { c.entry = nullptr; continue; }
       } else {
         c.base = c.entry->host_path();

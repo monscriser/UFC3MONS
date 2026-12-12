@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="pt-BR" data-platform="windows">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UFC3MONS: UFC Undisputed 3 nativo no PC (Windows e Linux)</title>
+<meta name="description" content="Projeto experimental e não oficial que roda o UFC Undisputed 3 nativamente no PC, no Windows e no Linux, feito primeiro para o mod Reborn. Renderizador Vulkan, launcher, texturas HD. Use a sua própria cópia do jogo.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0c0d10">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="canonical" href="https://monscriser.github.io/UFC3MONS/pt-br/">
+<link rel="alternate" hreflang="en" href="https://monscriser.github.io/UFC3MONS/"><link rel="alternate" hreflang="pt-BR" href="https://monscriser.github.io/UFC3MONS/pt-br/"><link rel="alternate" hreflang="es" href="https://monscriser.github.io/UFC3MONS/es/"><link rel="alternate" hreflang="x-default" href="https://monscriser.github.io/UFC3MONS/">
+<meta property="og:title" content="UFC3MONS: UFC Undisputed 3 nativo no PC (Windows e Linux)">
+<meta property="og:description" content="Projeto experimental e não oficial que roda o UFC Undisputed 3 nativamente no PC, no Windows e no Linux, feito primeiro para o mod Reborn. Renderizador Vulkan, launcher, texturas HD. Use a sua própria cópia do jogo.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://monscriser.github.io/UFC3MONS/pt-br/">
+<meta property="og:image" content="https://monscriser.github.io/UFC3MONS/assets/img/reborn-career-walkout.jpg">
+<link rel="preload" href="../assets/fonts/BarlowCondensed-ExtraBoldItalic.woff" as="font" type="font/woff" crossorigin>
+<link rel="preload" href="../assets/img/arena-1672.webp" as="image" imagesrcset="../assets/img/arena-960.webp 960w, ../assets/img/arena-1672.webp 1672w" imagesizes="100vw" fetchpriority="high">
+<link rel="stylesheet" href="../assets/site.css?v=0f94351d">
+
+</head>
+<body>
+<a class="skip" href="#main">Pular para o conteúdo</a>
+<header class="bar-top">
+ <div class="wrap">
+  <a class="mark" href="#top" translate="no"><svg class="oct" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M8.3 2h7.4L22 8.3v7.4L15.7 22H8.3L2 15.7V8.3z"/></svg><span>UFC3<em>MONS</em></span></a>
+  <nav aria-label="Seções"><ul><li><a href="#get">Baixar</a></li><li><a href="#look">Recursos</a></li><li><a href="#req">Requisitos</a></li><li><a href="#perf">Desempenho</a></li><li><a href="#new">Novidades</a></li><li><a href="#start">Como começar</a></li><li><a href="#credits">Créditos</a></li></ul></nav>
+  <div class="lang" role="group" aria-label="Idioma"><a href="../" hreflang="en" lang="en">EN</a><a href="../pt-br/" hreflang="pt-BR" lang="pt-BR" aria-current="page">PT</a><a href="../es/" hreflang="es" lang="es">ES</a></div>
+ </div>
+</header>
+<main id="main">
+<div class="hero" id="top">
+ <div class="arena" aria-hidden="true">
+  <img class="arena-img" src="../assets/img/arena-1672.webp" srcset="../assets/img/arena-960.webp 960w, ../assets/img/arena-1672.webp 1672w" sizes="100vw" width="1672" height="941" alt="" fetchpriority="high">
+  <img class="arena-haze" src="../assets/img/arena-960.webp" width="960" height="540" alt="">
+ </div>
+ <div class="wrap hero-grid">
+  <div class="hero-copy">
+   <h1 class="wordmark" translate="no">UFC3<em>MONS</em></h1>
+   <p class="tag">UFC Undisputed 3 · nativo no PC · Windows e Linux</p>
+   <p class="lede">O UFC Undisputed 3 <strong>rodando como código nativo de PC</strong>, e não num emulador. Recompilação estática com o ReXGlue e renderizador Vulkan nativo.</p>
+  </div>
+  <div class="get" id="get">
+   <fieldset>
+    <legend>Seu sistema</legend>
+    <div class="seg">
+     <input type="radio" name="platform" id="p-win" value="windows" checked><label for="p-win">Windows<small>zip · launcher</small></label>
+     <input type="radio" name="platform" id="p-lin" value="linux"><label for="p-lin">Linux<small>AppImage · Steam Deck</small></label>
+    </div>
+   </fieldset>
+   <a class="btn" href="https://github.com/monscriser/UFC3MONS/releases/latest" data-for-platform="windows"><span>Baixar a 1.13 para Windows</span><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square"><path d="M12 3v13M6 10l6 6 6-6M4 21h16"/></svg></a>
+   <a class="btn" href="https://github.com/monscriser/UFC3MONS/releases/latest" data-for-platform="linux" hidden><span>Baixar a 1.13 para Linux</span><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square"><path d="M12 3v13M6 10l6 6 6-6M4 21h16"/></svg></a>
+   <p class="after" data-for-platform="windows">Nas Releases do GitHub. Confira o SHA-256 do zip com o das notas da versão, extraia e abra o launcher.</p>
+   <p class="after" data-for-platform="linux" hidden>Nas Releases do GitHub. Confira o SHA-256, torne o AppImage executável e abra. Ele se atualiza e mantém o nome.</p>
+   <p class="own"><strong>O jogo não está incluído.</strong> Você precisa da sua própria cópia: pasta do Reborn, XEX/pasta do Original ou ISO.</p>
+   <div class="links"><a href="https://github.com/monscriser/UFC3MONS/releases/latest">Notas da 1.13</a><a href="https://github.com/monscriser/UFC3MONS/releases">Todas as versões</a><a href="https://github.com/monscriser/UFC3MONS">Código-fonte</a></div>
+  </div>
+ </div>
+ <div class="wrap hero-foot">
+  <ul class="mini"><li class="mini-h">Mínimo</li><li><b>GPU</b> Vulkan, nível da GeForce MX130 (2 GB)</li><li><b>CPU</b> x86-64 com SSSE3 e SSE4.1 (SSE4.2 no Reborn para Windows)</li><li><b>RAM</b> 8 GB</li><li><a href="#req">Requisitos completos</a></li></ul>
+  <button class="motion" type="button" aria-pressed="false" data-pause="Pausar fundo" data-play="Animar fundo" hidden>Pausar fundo</button>
+ </div>
+</div>
+
+<section id="shots" aria-labelledby="shots-h">
+ <div class="wrap">
+  <div class="head">
+   <h2 class="h2" id="shots-h">Capturas reais</h2>
+   <div class="seg seg-ed" role="radiogroup" aria-labelledby="shots-h">
+    <input type="radio" name="edition" id="e-r" value="reborn" checked><label for="e-r">Reborn</label>
+    <input type="radio" name="edition" id="e-o" value="original"><label for="e-o">Original</label>
+   </div>
+  </div>
+  <p class="intro">Feito primeiro para o mod da comunidade <strong>UFC Undisputed Reborn</strong>, que recebe mais testes e correções. O jogo Original também funciona. O crédito do Reborn é dos seus criadores.</p>
+  <div class="reel" data-edition="reborn"><div class="stage"><img src="../assets/img/reborn-career-walkout.jpg" width="1280" height="720" alt="Entrada do lutador numa luta da Carreira do Reborn" loading="lazy"></div><div class="reel-foot"><div class="thumbs"><a class="thumb" href="../assets/img/reborn-career-walkout.jpg" data-src="../assets/img/reborn-career-walkout.jpg" data-alt="Entrada do lutador numa luta da Carreira do Reborn" aria-current="true"><img src="../assets/img/reborn-career-walkout.jpg" width="1280" height="720" alt="Entrada do lutador numa luta da Carreira do Reborn" loading="lazy"></a><a class="thumb" href="../assets/img/reborn-create-fighter.jpg" data-src="../assets/img/reborn-create-fighter.jpg" data-alt="Criação de lutador no Reborn"><img src="../assets/img/reborn-create-fighter.jpg" width="1280" height="720" alt="Criação de lutador no Reborn" loading="lazy"></a><a class="thumb" href="../assets/img/reborn-news-ptbr.jpg" data-src="../assets/img/reborn-news-ptbr.jpg" data-alt="Notícias de MMA da Carreira do Reborn em português"><img src="../assets/img/reborn-news-ptbr.jpg" width="1280" height="720" alt="Notícias de MMA da Carreira do Reborn em português" loading="lazy"></a></div><div class="reel-text"><p class="status">Carreira e Exibição jogáveis no Windows e no Linux. A Exibição não trava mais no lutador do canto azul; travamento e dois fechamentos da Carreira da 1.9 corrigidos. Camisas para os 342 modelos de lutador. Lutadores da DLC de volta à lista.</p><p class="cap"><b>Reborn</b> · entrada na Carreira, criação de lutador, notícias da Carreira em português. 1.13 · Vulkan Native · 1280×720 · SMAA.</p></div></div></div>
+  <div class="reel" data-edition="original" hidden><div class="stage"><img src="../assets/img/original-fight.jpg" width="1280" height="720" alt="Original, apresentação do lutador antes de uma luta de Exibição" loading="lazy"></div><div class="reel-foot"><div class="thumbs"><a class="thumb" href="../assets/img/original-fight.jpg" data-src="../assets/img/original-fight.jpg" data-alt="Original, apresentação do lutador antes de uma luta de Exibição" aria-current="true"><img src="../assets/img/original-fight.jpg" width="1280" height="720" alt="Original, apresentação do lutador antes de uma luta de Exibição" loading="lazy"></a><a class="thumb" href="../assets/img/original-select.jpg" data-src="../assets/img/original-select.jpg" data-alt="Original, seleção de lutadores"><img src="../assets/img/original-select.jpg" width="1280" height="720" alt="Original, seleção de lutadores" loading="lazy"></a><a class="thumb" href="../assets/img/original-arena.jpg" data-src="../assets/img/original-arena.jpg" data-alt="Original, seleção de arena e árbitro"><img src="../assets/img/original-arena.jpg" width="1280" height="720" alt="Original, seleção de arena e árbitro" loading="lazy"></a></div><div class="reel-text"><p class="status">Jogável a partir de XEX/pasta ou ISO. Lutadores criados (CAF) salvam corretamente.</p><p class="cap"><b>Original</b> · apresentação do lutador, seleção de lutadores, seleção de arena e árbitro. 1.13 · Vulkan Native · 1280×720 · SMAA.</p></div></div></div>
+  <p class="both"><b>As duas edições.</b> DLC suportada. Os arquivos originais do jogo nunca são alterados. Mais testes de jogo, saves, controles e hardware continuam bem-vindos.</p>
+ </div>
+</section>
+
+<section id="look" aria-labelledby="look-h">
+ <div class="wrap">
+  <h2 class="h2" id="look-h">O que vem na caixa</h2>
+  <p class="intro">Todas as funções valem no Reborn e no Original. Só a tradução para o português é do Reborn, porque o Original já tem a sua.</p>
+  <div class="cols"><div><h3 class="h3">Gráficos</h3><ul class="ticks"><li><b>Vulkan Native</b> por padrão; o renderizador Legacy continua disponível</li><li>Resolução interna de 540p a 2160p, à parte da saída e do upscaler</li><li>FXAA, <b>SMAA</b> (padrão), MSAA 2x/4x; mapas de sombra 2x/4x</li><li>FSR 1, FSR 3.1, DLSS, XeSS</li><li><b>Geração de quadros</b> (FSR 3.1, DLSS), 30→60 e 60→120, desligada por padrão</li><li>Pacote opcional de <b>2.782 texturas HD</b>, baixado e conferido pelo launcher</li></ul></div><div><h3 class="h3">Launcher</h3><ul class="ticks"><li>Abas: Início, Gráficos, Cheats, Troféus, Mods, Configurações, Diagnóstico</li><li>Lê direto a pasta do Reborn, o XEX/pasta do Original ou a ISO</li><li><b>Adicionar à Steam</b> com as artes</li><li>Atualização dentro do launcher; no Windows, conferida por SHA-256 e desfeita se algo falhar</li><li>Depois de uma falha de vídeo: última configuração boa, Legacy ou uma abertura em modo seguro</li></ul></div><div><h3 class="h3">No jogo</h3><ul class="ticks"><li><b>Menu F1</b>: pausa, gráficos, cheats, troféus, controles, diagnóstico</li><li>Backup do save (ZIP) a cada abertura; guarda os 5 últimos; restaura pelo F1</li><li>Conquistas offline no lugar das 8 do Xbox Live</li><li>Ícones de botões de Xbox, PlayStation, Switch ou teclado</li><li>Cheats da Carreira e Save Editor, desligados por padrão</li><li>Narração completa, incluindo os anúncios do Bruce Buffer</li></ul></div></div>
+  <h3 class="h3 demo-h">Gráficos, ajustados no launcher</h3>
+  <div class="pair">
+   <figure><img src="../assets/img/launcher-graphics.pt-BR.jpg" width="1216" height="789" alt="Launcher do UFC3MONS, aba Gráficos" loading="lazy"><figcaption class="cap">Launcher, aba Gráficos (Windows).</figcaption></figure>
+   <figure><img src="../assets/img/antialiasing.pt-BR.jpg" width="974" height="1184" alt="Comparação: sem antisserrilhamento, FXAA, SMAA, MSAA 2x e MSAA 4x" loading="lazy"><figcaption class="cap">Antisserrilhamento comparado com zoom de 4×: sem AA, FXAA, SMAA, MSAA 2x, MSAA 4x.</figcaption></figure>
+  </div>
+ </div>
+</section>
+
+<section id="req" aria-labelledby="req-h">
+ <div class="wrap">
+  <div class="head"><h2 class="h2" id="req-h">Requisitos</h2><p class="head-note">Testados, não estimados</p></div>
+  <table class="ruled req-table"><thead><tr><th scope="col"><span class="visually-hidden">Requisitos</span></th><th scope="col">Mínimo</th><th scope="col">Recomendado · 60 FPS a 1080p</th></tr></thead><tbody><tr><th scope="row">Sistema</th><td data-h="Mínimo"><span class="os-pill" data-os="windows">Windows · zip</span><span class="os-pill" data-os="linux">Linux · AppImage</span></td><td data-h="Recomendado · 60 FPS a 1080p">O mesmo</td></tr><tr><th scope="row">GPU</th><td data-h="Mínimo">Vulkan, nível da GeForce MX130 (2 GB)</td><td data-h="Recomendado · 60 FPS a 1080p">GPU integrada do ROG Ally (Z1 Extreme) ou melhor; 4 GB com texturas HD</td></tr><tr><th scope="row">CPU</th><td data-h="Mínimo">x86-64 com SSSE3 e SSE4.1 (SSE4.2 no Reborn para Windows)</td><td data-h="Recomendado · 60 FPS a 1080p">O mesmo; <strong>AVX2 não é necessário</strong></td></tr><tr><th scope="row">RAM</th><td data-h="Mínimo">8 GB</td><td data-h="Recomendado · 60 FPS a 1080p">8 GB ou mais</td></tr><tr><th scope="row">Jogo</th><td data-h="Mínimo">Sua própria cópia: pasta do Reborn, XEX/pasta do Original ou ISO</td><td data-h="Recomendado · 60 FPS a 1080p">O mesmo</td></tr></tbody></table>
+  <div class="side"><div><h3 class="h4">Conferido antes de abrir</h3><p>Se faltar alguma instrução necessária no processador, o launcher avisa antes de abrir o jogo.</p></div><div><h3 class="h4">Por que 8 GB</h3><p>O Vulkan Native custa cerca de 1 ms a mais de CPU por quadro na thread do jogo e cerca de 1,1 GB a mais de RAM.</p></div><div><h3 class="h4">Notebooks fracos</h3><p>Numa GeForce MX130, use escala interna de 0,5 a 0,75 e deixe o FSR e a geração de quadros desligados.</p></div></div>
+ </div>
+</section>
+
+<section id="perf" aria-labelledby="perf-h">
+ <div class="wrap">
+  <h2 class="h2" id="perf-h">Medido, não prometido</h2>
+  <p class="intro">Rodadas reais da 1.13 contra a 1.9. Cada gráfico informa o hardware e o método. O resultado depende da cena, do hardware, do driver, das configurações e do cache de shaders; a recompilação estática sozinha não garante desempenho maior que o de um emulador.</p>
+  <div class="bench">
+   <figure><figcaption><h3 class="h3">PC: 1.9 → 1.13 a 60 FPS</h3><p>Ryzen 7 5700X, RTX 5060 Ti, Windows 11 · Exibição no Reborn, 1280×720, cache de shaders pronto · média de 2 lutas</p></figcaption><div class="metric"><h4>0,1% low<span>maior é melhor</span></h4><table class="bars"><tbody><tr><th scope="row">1.9 · Legacy</th><td><span class="bar"><i style="width:45.8%"></i>13,9 FPS</span></td></tr><tr class="new"><th scope="row">1.13 · Legacy</th><td><span class="bar"><i style="width:58.0%"></i>17,6 FPS <em>+27%</em></span></td></tr><tr class="new"><th scope="row">1.13 · Vulkan Native</th><td><span class="bar"><i style="width:56.4%"></i>17,1 FPS <em>+23%</em></span></td></tr></tbody></table></div><div class="metric"><h4>Pior quadro<span>menor é melhor</span></h4><table class="bars"><tbody><tr><th scope="row">1.9 · Legacy</th><td><span class="bar"><i style="width:58.0%"></i>204 ms</span></td></tr><tr class="new"><th scope="row">1.13 · Legacy</th><td><span class="bar"><i style="width:42.6%"></i>150 ms <em>−26%</em></span></td></tr><tr class="new"><th scope="row">1.13 · Vulkan Native</th><td><span class="bar"><i style="width:42.6%"></i>150 ms <em>−27%</em></span></td></tr></tbody></table></div><div class="metric"><h4>Carregamento da luta<span>menor é melhor</span></h4><table class="bars"><tbody><tr><th scope="row">1.9 · Legacy</th><td><span class="bar"><i style="width:58.0%"></i>3,85 s</span></td></tr><tr class="new"><th scope="row">1.13 · Legacy</th><td><span class="bar"><i style="width:42.5%"></i>2,82 s <em>−27%</em></span></td></tr><tr class="new"><th scope="row">1.13 · Vulkan Native</th><td><span class="bar"><i style="width:43.1%"></i>2,86 s <em>−26%</em></span></td></tr></tbody></table></div><div class="metric"><h4>Carregamento da luta · Carreira do Reborn, mesmo PC<span>menor é melhor</span></h4><table class="bars"><tbody><tr><th scope="row">1.9</th><td><span class="bar"><i style="width:58.0%"></i>10,04 s</span></td></tr><tr class="new"><th scope="row">1.13</th><td><span class="bar"><i style="width:33.9%"></i>5,87 s <em>−42%</em></span></td></tr></tbody></table></div></figure>
+   <figure><figcaption><h3 class="h3">PC: Vulkan Native contra a 1.9</h3><p>Mesmo PC e cena · média de 2 lutas; FPS sem limite da luta 1</p></figcaption><div class="metric"><h4>Uso da GPU a 60 FPS<span>menor é melhor</span></h4><table class="bars"><tbody><tr><th scope="row">1.9 · Legacy</th><td><span class="bar"><i style="width:58.0%"></i>24,6%</span></td></tr><tr class="new"><th scope="row">1.13 · Vulkan Native</th><td><span class="bar"><i style="width:39.6%"></i>16,8% <em>−32%</em></span></td></tr></tbody></table></div><div class="metric"><h4>Consumo da GPU a 60 FPS<span>menor é melhor</span></h4><table class="bars"><tbody><tr><th scope="row">1.9 · Legacy</th><td><span class="bar"><i style="width:58.0%"></i>30,1 W</span></td></tr><tr class="new"><th scope="row">1.13 · Vulkan Native</th><td><span class="bar"><i style="width:45.3%"></i>23,5 W <em>−22%</em></span></td></tr></tbody></table></div><div class="metric"><h4>Memória de vídeo<span>menor é melhor</span></h4><table class="bars"><tbody><tr><th scope="row">1.9 · Legacy</th><td><span class="bar"><i style="width:58.0%"></i>1.272 MB</span></td></tr><tr class="new"><th scope="row">1.13 · Vulkan Native</th><td><span class="bar"><i style="width:34.1%"></i>748 MB <em>−41%</em></span></td></tr></tbody></table></div><div class="metric"><h4>Sem limite de FPS<span>maior é melhor</span></h4><table class="bars"><tbody><tr><th scope="row">1.9 · Legacy</th><td><span class="bar"><i style="width:52.1%"></i>177 FPS</span></td></tr><tr class="new"><th scope="row">1.13 · Legacy</th><td><span class="bar"><i style="width:51.8%"></i>176 FPS</span></td></tr><tr class="new"><th scope="row">1.13 · Vulkan Native</th><td><span class="bar"><i style="width:58.0%"></i>197 FPS <em>+11%</em></span></td></tr></tbody></table></div></figure>
+   <figure><figcaption><h3 class="h3">ROG Ally (Z1 Extreme)</h3><p>CachyOS + RADV, 20 W · lutas de 90 s, limite de 60 FPS, Vulkan Native salvo indicação</p></figcaption><div class="metric"><h4>FPS médio por resolução interna<span>maior é melhor</span></h4><table class="bars"><tbody><tr class="new"><th scope="row">540p</th><td><span class="bar"><i style="width:58.0%"></i>59,8 FPS</span></td></tr><tr class="new"><th scope="row">720p</th><td><span class="bar"><i style="width:58.0%"></i>59,8 FPS</span></td></tr><tr class="new"><th scope="row">1080p</th><td><span class="bar"><i style="width:58.0%"></i>59,8 FPS</span></td></tr><tr class="new"><th scope="row">1440p</th><td><span class="bar"><i style="width:58.0%"></i>59,8 FPS</span></td></tr><tr class="new"><th scope="row">2160p</th><td><span class="bar"><i style="width:48.4%"></i>49,9 FPS</span></td></tr></tbody></table></div><div class="metric"><h4>Consumo da APU por resolução interna<span>menor é melhor</span></h4><table class="bars"><tbody><tr class="new"><th scope="row">540p</th><td><span class="bar"><i style="width:31.8%"></i>10,9 W</span></td></tr><tr class="new"><th scope="row">720p</th><td><span class="bar"><i style="width:34.4%"></i>11,8 W</span></td></tr><tr class="new"><th scope="row">1080p</th><td><span class="bar"><i style="width:39.6%"></i>13,6 W</span></td></tr><tr class="new"><th scope="row">1440p</th><td><span class="bar"><i style="width:49.3%"></i>16,9 W</span></td></tr><tr class="new"><th scope="row">2160p</th><td><span class="bar"><i style="width:58.0%"></i>19,9 W <em>(limite)</em></span></td></tr></tbody></table></div><div class="metric"><h4>Luta a 1080p por limite de energia<span>maior é melhor</span></h4><table class="bars"><tbody><tr class="new"><th scope="row">15 W</th><td><span class="bar"><i style="width:57.9%"></i>59,8 FPS</span></td></tr><tr class="new"><th scope="row">12 W</th><td><span class="bar"><i style="width:57.9%"></i>59,8 FPS</span></td></tr><tr class="new"><th scope="row">10 W</th><td><span class="bar"><i style="width:49.3%"></i>50,9 FPS</span></td></tr><tr class="new"><th scope="row">10 W + FSR 1</th><td><span class="bar"><i style="width:58.0%"></i>59,9 FPS</span></td></tr></tbody></table></div></figure>
+   <figure><figcaption><h3 class="h3">Notebook fraco: GeForce MX130 (2 GB)</h3><p>Core i5-8265U, 8 GB, Linux Mint 22.3, NVIDIA 535 · Reborn, lutas de 90 s · referência do requisito mínimo</p></figcaption><div class="metric"><h4>FPS médio por resolução interna<span>maior é melhor</span></h4><table class="bars"><tbody><tr class="new"><th scope="row">escala 0,5 (360p)</th><td><span class="bar"><i style="width:58.0%"></i>51,4 FPS</span></td></tr><tr class="new"><th scope="row">escala 0,75 (540p)</th><td><span class="bar"><i style="width:49.2%"></i>43,6 FPS</span></td></tr><tr class="new"><th scope="row">720p</th><td><span class="bar"><i style="width:35.0%"></i>31,0 FPS</span></td></tr><tr class="new"><th scope="row">900p</th><td><span class="bar"><i style="width:28.3%"></i>25,1 FPS</span></td></tr><tr class="new"><th scope="row">1080p</th><td><span class="bar"><i style="width:19.1%"></i>16,9 FPS</span></td></tr><tr><th scope="row">720p · Legacy</th><td><span class="bar"><i style="width:26.3%"></i>23,3 FPS</span></td></tr></tbody></table></div></figure>
+  </div>
+  <p class="bench-note">No ROG Ally, 1080p nativo segura os 60 FPS até 12 W. O FSR 3.1 não economiza energia ali: na bateria, use 1080p nativo ou FSR 1. Uma parada de 60 a 120 ms na entrada dos lutadores (no código do próprio jogo) segura o 1% low perto de 45 FPS.</p>
+ </div>
+</section>
+
+<section id="new" aria-labelledby="new-h">
+ <div class="wrap">
+  <h2 class="h2" id="new-h">Novidades</h2>
+  <p class="intro">A 1.10, a 1.11 e a 1.12 foram internas e saem juntas como 1.13. As notas detalhadas, com as medições, estão nas <a href="https://github.com/monscriser/UFC3MONS/releases">Releases</a>.</p>
+  <table class="ruled ledger"><tbody><tr class="current"><th scope="row">1.13</th><td>FXAA/SMAA/MSAA · FSR 3.1, DLSS, XeSS · geração de quadros · launcher novo · backup do save · atualização no launcher</td></tr><tr><th scope="row">1.12</th><td>Catálogo de shaders · prioridade das threads · texturas HD · falha do menu de pausa corrigida · Vulkan Native vira o padrão</td></tr><tr><th scope="row">1.11</th><td>Carregamento da luta −42% · menos travadas antes e durante a luta · fechamentos da Carreira da 1.9 corrigidos · PGO no código do jogo</td></tr><tr><th scope="row">1.10</th><td>Renderizador Vulkan Native · seis resoluções internas · correções visuais do Native · travamentos da Exibição e da Carreira do Reborn corrigidos</td></tr><tr><th scope="row">1.9</th><td>Lutas seguidas do peso-mosca · camisas por organização · acentos do PT-BR no Reborn · roleta de arenas do PRIDE</td></tr></tbody></table>
+ </div>
+</section>
+
+<section id="start" aria-labelledby="start-h">
+ <div class="wrap">
+  <h2 class="h2" id="start-h">Como começar</h2>
+  <ol class="steps"><li>Baixe o <b>zip do Windows</b> ou o <b>AppImage do Linux</b> nas <a href="https://github.com/monscriser/UFC3MONS/releases">Releases</a> e confira o SHA-256 com o das notas da versão.</li><li>Abra o launcher e aponte para o <b>seu próprio</b> jogo: pasta do Reborn, XEX/pasta do Original ou ISO.</li><li>Opcional: baixe as texturas HD, escolha resolução, antisserrilhamento e upscaler, ou use <b>Adicionar à Steam</b>.</li><li>Aperte <b>JOGAR</b>. Na primeira abertura os shaders são compilados uma vez, com barra de progresso.</li></ol>
+  <p class="warn">O botão <b>Download ZIP</b> do GitHub baixa o código-fonte, não um jogo pronto. Nenhum dado do jogo, DLC ou save está incluído.</p>
+  <div class="docs" id="help">
+   <div><h3 class="h3">Limitações conhecidas</h3><ul class="ticks"><li>Abaixo de 30 FPS a ação fica lenta (entre 60 e 30 FPS a velocidade continua normal).</li><li>Alguns menus, vídeos Bink e telas de carregamento rodam a 30 FPS ou caem por instantes.</li><li>A tela cheia exclusiva não foi testada numa tela real; a tela cheia sem bordas é o modo testado.</li><li>O espanhol está no launcher e na documentação, não dentro do jogo.</li><li>Compilações portáteis e reproduzíveis ainda estão pendentes.</li></ul></div>
+   <div><h3 class="h3">Ajuda e relatos</h3><p>Abra uma <a href="https://github.com/monscriser/UFC3MONS/issues">issue</a> com a versão, a edição (Original ou Reborn), o renderizador (Native ou Legacy), o sistema, CPU, GPU, driver, cena, modo de jogo e os passos para reproduzir.</p><p>A aba <b>Diagnóstico</b> do launcher exporta um ZIP com os registros: ligue <b>Gravar registros (logs)</b>, jogue e depois exporte. O relatório fica no seu computador até você anexá-lo.</p><p>Nunca envie arquivos do jogo, DLC, código gerado do jogo nem saves pessoais em issues públicas.</p></div>
+   <div><h3 class="h3">Para desenvolvedores</h3><p>O código compartilhado do launcher e da integração fica em <code>app/common/</code>; as mudanças na GPU e no runtime em <code>sdk-modified/</code>; as mudanças incrementais em <code>patches/</code>. Uma compilação limpa ainda exige um SDK compatível, o código gerado a partir da sua cópia do jogo e outras dependências locais. Leia as <a href="https://github.com/monscriser/UFC3MONS/blob/main/docs/DEPENDENCIAS.md">dependências e limitações da compilação</a>.</p></div>
+  </div>
+ </div>
+</section>
+
+<section id="credits" aria-labelledby="credits-h">
+ <div class="wrap">
+  <h2 class="h2" id="credits-h">Créditos</h2>
+  <p class="intro">Obrigado às pessoas e projetos cujo trabalho e ideias deram forma ao UFC3MONS, e à equipe do <a href="https://discord.com/servers/undisputed-reborn-1444050108072333516"><b>UFC Undisputed Reborn</b></a>, cujo mod é o foco principal.</p>
+  <ul class="credits"><li><a href="https://github.com/rexglue/rexglue-sdk">ReXGlue</a><span>base da recompilação estática</span></li><li><a href="https://xenia.jp/">Xenia</a><span>base de compatibilidade</span></li><li><a href="https://github.com/ElGuslml/NativeXRenderer">NativeXRenderer (ElGuslml)</a><span>base do renderizador Vulkan Native</span></li><li><a href="https://github.com/DiligentGraphics/DiligentCore">DiligentCore</a><span>camada gráfica</span></li><li><a href="https://github.com/nefariousjosiah/WWE-SVR2010-RECOMP">WWE SVR 2010 RECOMP (nefariousjosiah)</a><span>ideias para carregar a luta mais rápido e aliviar a CPU</span></li><li><a href="https://github.com/360recomper/UFC3ReX">UFC3ReX (360recomper)</a><span>ideias de várias correções; implementação própria, sem código do UFC3ReX</span></li><li><a href="https://github.com/Tostika/UFC3MONS-Cheat-Table">UFC3MONS-Cheat-Table (Tostika)</a><span>referência para a aba Cheats</span></li><li><a href="https://github.com/FelipePrado0/SpartanPort">SpartanPort</a><span>referência para o layout do launcher</span></li><li><a href="https://github.com/Revivedx/SavageWindRecomp">SavageWindRecomp (Revivedx)</a><span>atualização do AppImage que mantém o nome</span></li><li><a href="https://github.com/monscriser/HydroThunderPORT">HydroThunderPORT</a><span>trabalho anterior de desempenho</span></li><li><a href="https://github.com/nlwstein/skullburglar">skullburglar (nlwstein)</a><span>correções adaptadas</span></li><li><a href="https://github.com/Dyotson/RecompiledHaloReach">RecompiledHaloReach (Dyotson)</a><span>correções adaptadas</span></li><li><a href="https://github.com/shaunsingh/pgr4-native">pgr4-native (shaunsingh)</a><span>correções adaptadas</span></li><li><a href="https://github.com/xenia-canary/xenia-canary">Xenia Canary</a><span>correções adaptadas</span></li><li><a href="https://github.com/has207/xenia-edge">Xenia Edge</a><span>correções adaptadas</span></li><li><a href="https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK">AMD FidelityFX</a><span>FSR 1, FSR 3.1, geração de quadros, CAS</span></li><li><a href="https://github.com/NVIDIA/DLSS">NVIDIA DLSS</a><span>upscaling e geração de quadros</span></li><li><a href="https://github.com/NVIDIAGameWorks/NVIDIAImageScaling">NVIDIA Image Scaling (NIS)</a><span>escala</span></li><li><a href="https://github.com/intel/xess">Intel XeSS</a><span>upscaling</span></li><li><a href="https://github.com/iryoku/smaa">SMAA</a><span>antisserrilhamento</span></li><li><a href="https://docs.nvidia.com/gameworks/content/gameworkslibrary/graphicssamples/opengl_samples/fxaa.htm">FXAA</a><span>antisserrilhamento</span></li><li><a href="https://github.com/upscayl/upscayl">Upscayl</a><span>texturas HD</span></li><li><a href="https://github.com/ocornut/imgui">Dear ImGui</a><span>interface do launcher e do menu F1</span></li><li><a href="https://renderdoc.org/">RenderDoc</a><span>depuração gráfica</span></li><li><a href="https://github.com/jpt/barlow">Barlow</a><span>fonte (launcher e este site)</span></li><li><a href="https://xerj.org/">XERJ</a><span>busca local de código usada no desenvolvimento</span></li></ul>
+ </div>
+</section>
+</main>
+
+<footer class="fine">
+ <div class="wrap fine-grid">
+  <div class="stamp" aria-hidden="true"><svg class="oct" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M8.3 2h7.4L22 8.3v7.4L15.7 22H8.3L2 15.7V8.3z"/></svg><b>Não oficial</b><span>Projeto da comunidade</span></div>
+  <div><p>O UFC3MONS é um projeto não oficial da comunidade, sem vínculo com os desenvolvedores, distribuidoras ou donos das marcas do jogo original, nem endossado por eles. Os nomes, a arte e o conteúdo do UFC Undisputed 3 pertencem aos seus titulares. Nenhum arquivo do jogo, DLC ou save é distribuído aqui; você precisa da sua própria cópia.</p><p>Código próprio sob a <a href="https://github.com/monscriser/UFC3MONS/blob/main/LICENSE">licença MIT</a>. Os arquivos derivados do ReXGlue/Xenia mantêm a licença BSD; cada componente de terceiros mantém a sua: <a href="https://github.com/monscriser/UFC3MONS/blob/main/THIRD_PARTY_NOTICES.md">avisos de terceiros</a>. As capturas são da 1.13 em hardware real. Este site não usa cookies nem rastreamento.</p><p><a href="#top">Voltar ao topo</a></p></div>
+ </div>
+</footer>
+<script src="../assets/site.js?v=ea60f24b" defer></script>
+</body>
+</html>

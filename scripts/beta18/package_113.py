@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Prepares the private 1.13 Windows ZIP or Linux AppImage folder. Nothing is published or sent anywhere.
+
+usage: package_113.py windows|linux --baseline 1.9_PACKAGE --reborn EXE --original EXE --plugin LIB --output PATH
+                      [--reborn-avx2 EXE --original-avx2 EXE]
+                      [--vendors FOLDER] [--python-zip ZIP --python-sha256 SHA]
+The 1.9 package supplies what did not change (runtime, Legacy renderer, Steam art, entry programs). On Linux, run it in
+WSL with squashfs-tools. The ZIP keeps `data/update-runtime` out when --python-zip is missing, and says so.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+REPO = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import stage_updater as stage
+
+ASSETS = REPO / "source/app/common/assets"
+FRONTDOOR = REPO / "build-tree/build/frontdoor"
+RENDERER = Path("E:/UFC3-RexGlue-Lab/sources/nxr-ufc3") if sys.platform == "win32" else Path("/mnt/e/UFC3-RexGlue-Lab/sources/nxr-ufc3")
+VENDORS = {  # library and its licence, in the vendors folder
+    "fidelityfx-1.1.4/amd_fidelityfx_vk.dll": RENDERER / "thirdparty/ffx_api/LICENSE.txt",
+    "dlss/nvngx_dlss.dll": "dlss/LICENSE.txt",
+    "streamline/nvngx_dlssg.dll": "streamline/nvngx_dlss.license.txt",
+    "xess/libxess.dll": "xess/LICENSE.txt",
+}
+LINUX_VENDORS = {  # FidelityFX built from AMD's source for Linux (E:/UFC3-RexGlue-Lab/build/ffx-linux): FSR 3.1 and FG
+    "ffx-linux/libamd_fidelityfx_vk.so": RENDERER / "thirdparty/ffx_api/LICENSE.txt",
+}
+STRIP = "/root/ht/llvm-mingw/bin/llvm-strip"
+APPIMAGE_RUNTIME = 944632  # bytes before the squashfs of the 1.9 AppImage
+
+
+def contents(args, windows: bool) -> dict[str, Path]:
+    """Files by their path below data/."""
+    files = {
+        "ufc3-launcher-l1" + (".exe" if windows else ""): args.reborn,
+        "ufc3-original-v48" + (".exe" if windows else ""): args.original,
+        "rexgpu-native.dll" if windows else "librexgpu-native.so": args.plugin,
+        # 1.13 AVX2: the x86-64-v3 builds the launcher runs on processors that have it (ufc_session.h GameExecutable).
+        **({"ufc3-launcher-l1-avx2" + (".exe" if windows else ""): args.reborn_avx2} if args.reborn_avx2 else {}),
+        **({"ufc3-original-v48-avx2" + (".exe" if windows else ""): args.original_avx2} if args.original_avx2 else {}),
+        "shaders/native/5451087D.pipelines": REPO / "bancada/catalogo-pipelines/native/5451087D.pipelines",
+        "licenses/NativeXRenderer.txt": RENDERER / "LICENSE",
+        "licenses/NativeXRenderer-notices.md": RENDERER / "THIRD_PARTY_NOTICES.md",
+    }
+    files |= {f"ui/{file.name}": file for file in ASSETS.iterdir() if file.is_file()}
+    for name in ("fsr1", "cas", "nis", "smaa"):
+        files[f"licenses/{name}.txt"] = RENDERER / "thirdparty" / name / "LICENSE.txt"
+    if args.vendors:
+        for library, licence in (VENDORS if windows else LINUX_VENDORS).items():
+            files[Path(library).name] = args.vendors / library
+            files[f"licenses/{Path(library).stem}.txt"] = args.vendors / licence  # an absolute licence path wins
+    missing = [str(path) for path in files.values() if not path.is_file()]
+    if missing:
+        sys.exit("missing: " + ", ".join(missing))
+    return files
+
+
+def finish_programs(root: Path) -> None:
+    """Removes the debug data left by the toolchain from our programs and writes their checksum, as a release has."""
+    for path in sorted(p for p in root.rglob("*") if p.suffix in (".exe", ".dll")):
+        if path.name in {Path(name).name for name in VENDORS} or "update-runtime" in path.parts:
+            continue  # signed by their makers
+        command = [STRIP, "--strip-all", str(path)]
+        if sys.platform == "win32":
+            full = path.resolve()
+            command = ["wsl", "-e", STRIP, "--strip-all", f"/mnt/{full.drive[0].lower()}{full.as_posix()[2:]}"]
+        subprocess.run(command, check=True)
+        data = bytearray(path.read_bytes())
+        at = int.from_bytes(data[60:64], "little") + 24 + 64
+        data[at:at + 4] = bytes(4)
+        padded = bytes(data) + bytes(-len(data) % 2)
+        words = memoryview(padded).cast("H")
+        total = sum(words)
+        while total >> 16:
+            total = (total & 0xFFFF) + (total >> 16)
+        data[at:at + 4] = (total + len(data)).to_bytes(4, "little")
+        path.write_bytes(data)
+
+
+def copy_into(data: Path, files: dict[str, Path]) -> None:
+    for name, source in files.items():
+        target = data / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("platform", choices=("windows", "linux"))
+    for name in ("baseline", "reborn", "original", "plugin", "output"):
+        parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--vendors", type=Path)
+    parser.add_argument("--reborn-avx2", type=Path)
+    parser.add_argument("--original-avx2", type=Path)
+    parser.add_argument("--python-zip", type=Path)
+    parser.add_argument("--python-sha256")
+    args = parser.parse_args()
+    if args.output.exists():
+        sys.exit(f"{args.output} already exists")
+    windows = args.platform == "windows"
+    # rc5 on the Rog Ally (10/12/2026): the front door had not been rebuilt since 25/11 and, with its old settings
+    # code, rewrote launcher.ini in the 1.9 format at every Play: every 1.13 option was lost and the Vulkan Native
+    # notice came back. A front door older than the code it shares with the launcher is refused.
+    door = FRONTDOOR / ("UFC3.exe" if windows else "UFC3")
+    common = Path(__file__).resolve().parents[2] / "app/common"
+    newest = max(p.stat().st_mtime for p in common.iterdir() if p.suffix in (".h", ".cpp"))
+    if not door.is_file() or door.stat().st_mtime < newest:
+        sys.exit(f"{door} is missing or older than {common}: rebuild it (build.py frontdoor-{args.platform})")
+    files = contents(args, windows)
+    with tempfile.TemporaryDirectory(prefix="ufc3-package-", dir=args.output.parent) as work:
+        root = Path(work) / "package"
+        if windows:
+            with zipfile.ZipFile(args.baseline) as archive:
+                archive.extractall(root)
+            for name in ("UFC3.exe", "Launcher-Config.exe"):
+                shutil.copyfile(FRONTDOOR / "UFC3.exe", root / name)
+            copy_into(root / "data", files)
+            finish_programs(root)
+            if args.python_zip:
+                stage.prepare("windows", root, args.python_zip, args.python_sha256)
+            else:
+                print("no --python-zip: the updater's runtime is not in this package")
+            names = sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
+            for name in names:  # every file must be one that the updater can replace later
+                if not stage.updater.managed(name, "windows-x86_64-compat", "UFC3.exe"):
+                    sys.exit(f"the updater does not manage {name}")
+            with zipfile.ZipFile(args.output, "x", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+                for name in names:
+                    archive.write(root / name, name)
+        else:
+            subprocess.run(["unsquashfs", "-no-progress", "-o", str(APPIMAGE_RUNTIME), "-d", root, args.baseline],
+                           check=True, stdout=subprocess.DEVNULL)
+            shutil.copy(FRONTDOOR / "UFC3", root / "usr/bin/UFC3")
+            copy_into(root / "usr/bin/data", files)
+            for name in ("ufc3-launcher-l1", "ufc3-original-v48"):
+                (root / "usr/bin/data" / name).chmod(0o755)
+            stage.prepare("linux", root)
+            image = Path(work) / "image.squashfs"
+            subprocess.run(["mksquashfs", root, image, "-noappend", "-all-root", "-comp", "zstd", "-no-progress"],
+                           check=True, stdout=subprocess.DEVNULL)
+            with args.baseline.open("rb") as head, image.open("rb") as body, args.output.open("xb") as output:
+                output.write(head.read(APPIMAGE_RUNTIME))
+                shutil.copyfileobj(body, output)
+            args.output.chmod(0o755)
+    digest = hashlib.sha256()  # hashlib.file_digest needs Python 3.11; Ubuntu 22.04 (the Windows build WSL) has 3.10
+    with args.output.open("rb") as package:
+        for block in iter(lambda: package.read(1 << 20), b""):
+            digest.update(block)
+    print(args.output, digest.hexdigest())
+
+
+if __name__ == "__main__":
+    main()

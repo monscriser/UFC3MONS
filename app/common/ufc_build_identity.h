@@ -5,10 +5,14 @@
 #include <iomanip>
 #include <sstream>
 #include <string>
+#ifndef UFC3MONS_VERSION
+#define UFC3MONS_VERSION "1.13"
+#endif
 #ifndef UFC3MONS_BUILD_ID
-#define UFC3MONS_BUILD_ID "UFC3MONS-1.9-2026-11-25"
+#define UFC3MONS_BUILD_ID "UFC3MONS-" UFC3MONS_VERSION "-parallel"
 #endif
 namespace ufc {
+inline constexpr const char* BuildVersion=UFC3MONS_VERSION;
 inline constexpr const char* BuildId=UFC3MONS_BUILD_ID;
 inline std::string NewLogSessionId(){
  static std::atomic<uint64_t> sequence{0};

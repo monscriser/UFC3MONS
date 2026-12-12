@@ -1676,7 +1676,6 @@ inline constexpr Override kOverrides[] = {
   {"generic.ytx", 0x687720ACu, 0x335F914Eu, false, "PESO"},
   {"generic.ytx", 0x687720ACu, 0x305F8C89u, false, "PESO:", true},
   {"generic.ytx", 0x69772238u, 0x8C5D1B22u, false, "PAUSA", true},
-  {"generic.ytx", 0x69772238u, 0x00E3286Eu, false, "LOJA DO XBOX LIVE", true},
   {"career.ytx", 0x5E77116Fu, 0xCC28036Du, false, "Jab do Superman", true},
   {"career.ytx", 0x5E77116Fu, 0x62B6DCDDu, false, "Lá vamos nós", true},
   {"career.ytx", 0x5E77116Fu, 0x62B6DCDCu, false, "Vamos nessa", true},

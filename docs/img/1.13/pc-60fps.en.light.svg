@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="498" viewBox="0 0 760 498" role="img" aria-labelledby="title desc"><title id="title">1.9 → 1.13 at 60 FPS: fewer hitches, faster loading</title><desc id="desc">Desktop: Ryzen 7 5700X, RTX 5060 Ti, Windows 11 · Reborn Exhibition, 1280×720, warm shader cache · mean of 2 fights</desc><style>.t{fill:#191919;font:600 17px -apple-system,Segoe UI,Helvetica,Arial,sans-serif}.s{fill:#666666;font:12px -apple-system,Segoe UI,Helvetica,Arial,sans-serif}.p{fill:#191919;font:600 13px -apple-system,Segoe UI,Helvetica,Arial,sans-serif}.l{fill:#191919;font:13px -apple-system,Segoe UI,Helvetica,Arial,sans-serif}.v{fill:#191919;font:600 12px -apple-system,Segoe UI,Helvetica,Arial,sans-serif}.g{stroke:#d9d9d9;stroke-width:1}.old{fill:#8c8c8c}.legacy{fill:#257de0}.native{fill:#f47230}.ally{fill:#257de0}.mx{fill:#257de0}.fg{fill:#f47230}</style>
+<text class="t" x="0" y="22">1.9 → 1.13 at 60 FPS: fewer hitches, faster loading</text>
+<text class="s" x="0" y="42">Desktop: Ryzen 7 5700X, RTX 5060 Ti, Windows 11 · Reborn Exhibition, 1280×720, warm shader cache · mean of 2 fights</text>
+<text class="p" x="0" y="82">0.1 % low <tspan class="s">· higher is better</tspan></text>
+<line class="g" x1="190" y1="90" x2="190" y2="178"/>
+<text class="l" x="180" y="109" text-anchor="end">1.9 · Legacy</text>
+<path class="old" d="M190,94 h328.0 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-328.0 z"/>
+<text class="v" x="528.0" y="109">13.9 FPS</text>
+<text class="l" x="180" y="137" text-anchor="end">1.13 · Legacy</text>
+<path class="legacy" d="M190,122 h416.0 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-416.0 z"/>
+<text class="v" x="616.0" y="137">17.6 FPS  +27 %</text>
+<text class="l" x="180" y="165" text-anchor="end">1.13 · Vulkan Native</text>
+<path class="native" d="M190,150 h404.1 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-404.1 z"/>
+<text class="v" x="604.1" y="165">17.1 FPS  +23 %</text>
+<text class="p" x="0" y="212">Worst frame <tspan class="s">· lower is better</tspan></text>
+<line class="g" x1="190" y1="220" x2="190" y2="308"/>
+<text class="l" x="180" y="239" text-anchor="end">1.9 · Legacy</text>
+<path class="old" d="M190,224 h416.0 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-416.0 z"/>
+<text class="v" x="616.0" y="239">204 ms</text>
+<text class="l" x="180" y="267" text-anchor="end">1.13 · Legacy</text>
+<path class="legacy" d="M190,252 h305.9 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-305.9 z"/>
+<text class="v" x="505.9" y="267">150 ms  -26 %</text>
+<text class="l" x="180" y="295" text-anchor="end">1.13 · Vulkan Native</text>
+<path class="native" d="M190,280 h303.8 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-303.8 z"/>
+<text class="v" x="503.8" y="295">150 ms  -27 %</text>
+<text class="p" x="0" y="342">Fight loading <tspan class="s">· lower is better</tspan></text>
+<line class="g" x1="190" y1="350" x2="190" y2="438"/>
+<text class="l" x="180" y="369" text-anchor="end">1.9 · Legacy</text>
+<path class="old" d="M190,354 h416.0 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-416.0 z"/>
+<text class="v" x="616.0" y="369">3.85 s</text>
+<text class="l" x="180" y="397" text-anchor="end">1.13 · Legacy</text>
+<path class="legacy" d="M190,382 h303.5 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-303.5 z"/>
+<text class="v" x="503.5" y="397">2.82 s  -27 %</text>
+<text class="l" x="180" y="425" text-anchor="end">1.13 · Vulkan Native</text>
+<path class="native" d="M190,410 h308.4 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-308.4 z"/>
+<text class="v" x="508.4" y="425">2.86 s  -26 %</text>
+</svg>

@@ -2,6 +2,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <stdexcept>
 #include <cstdint>
@@ -35,6 +36,23 @@ inline Node Str(std::string key,std::string value){return {1,std::move(key),std:
 inline Node Int(std::string key,uint32_t value){std::string b;for(int i=0;i<4;++i)b+=char(value>>(i*8));return {2,std::move(key),b,{}};}
 inline bool SameKey(const std::string& a,const std::string& b){if(a.size()!=b.size())return false;for(size_t i=0;i<a.size();++i)if(std::tolower(uint8_t(a[i]))!=std::tolower(uint8_t(b[i])))return false;return true;}
 inline const Node* Find(const std::vector<Node>& nodes,const std::string& key){for(const auto& n:nodes)if(SameKey(n.key,key))return &n;return nullptr;}
+inline bool UsesExecutableDirectory(const Node& start_dir, const Node& executable) {
+  if (start_dir.type != 1 || executable.type != 1) return false;
+  const auto path = [](std::string_view value) {
+    if (value.size() >= 2 && value.front() == '"' && value.back() == '"') {
+      value.remove_prefix(1);
+      value.remove_suffix(1);
+    }
+    return fs::u8path(value.begin(), value.end()).lexically_normal();
+  };
+  try {
+    const auto folder = path(start_dir.value);
+    return !folder.empty() && folder == path(executable.value).parent_path();
+  } catch (const fs::filesystem_error&) {
+    return false;
+  }
+}
+
 inline uint32_t AppId(const std::string& quoted_exe,const std::string& name){uint32_t crc=0xFFFFFFFF;for(uint8_t c:quoted_exe+name){crc^=c;for(int i=0;i<8;++i)crc=(crc>>1)^(0xEDB88320u & (0u-(crc&1)));}return (~crc)|0x80000000u;}
 inline bool Running(){
 #if defined(_WIN32)
@@ -87,7 +105,14 @@ inline uint32_t Export(const fs::path& game_root,const fs::path& config,bool che
   }else icon=config/"grid"/(std::to_string(id)+"p.jpg");
   Node shortcut{0,"",{}, {Int("appid",id),Str("AppName",name),Str("Exe",quoted),Str("StartDir","\""+Utf8(start_dir)+"\""),Str("icon",Utf8(icon)),Str("ShortcutPath",""),Str("LaunchOptions","--play"),Int("IsHidden",0),Int("AllowDesktopConfig",1),Int("AllowOverlay",1),Int("OpenVR",0),Int("Devkit",0),Str("DevkitGameID",""),Int("DevkitOverrideAppID",0),Int("LastPlayTime",0),Str("FlatpakAppID",""),Node{0,"tags",{}, {Str("0","UFC Undisputed 3")}}}};
   bool replaced=false;for(auto& n:it->children){auto old_name=Find(n.children,"AppName"),old_exe=Find(n.children,"Exe");if(old_name && old_exe && old_name->value==name){
-    for(const auto& update:shortcut.children){if(update.key!="Exe" && update.key!="appid" && update.key!="LaunchOptions" && update.key!="StartDir" && update.key!="icon")continue;auto field=std::find_if(n.children.begin(),n.children.end(),[&](const Node& x){return SameKey(x.key,update.key);});if(field==n.children.end())n.children.push_back(update);else field->value=update.value;}
+    const auto* old_start=Find(n.children,"StartDir");
+    const bool move_start=old_start&&UsesExecutableDirectory(*old_start,*old_exe);
+    for(const auto& update:shortcut.children){
+      if(update.key!="Exe" && update.key!="appid" && update.key!="LaunchOptions" && update.key!="StartDir" && update.key!="icon")continue;
+      auto field=std::find_if(n.children.begin(),n.children.end(),[&](const Node& x){return SameKey(x.key,update.key);});
+      if(field==n.children.end())n.children.push_back(update);
+      else if(update.key!="LaunchOptions" && (update.key!="StartDir" || move_start))field->value=update.value;
+    }
     replaced=true;break;}}
   if(!replaced){size_t index=0;while(Find(it->children,std::to_string(index)))++index;shortcut.key=std::to_string(index);it->children.push_back(std::move(shortcut));}
   std::string bytes;WriteNodes(bytes,nodes);

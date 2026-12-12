@@ -1,5 +1,6 @@
 // Reborn: created fighter (CAF) portraits on SELECT FIGHTER (work in progress, diagnostics).
 #include "ufc3_init.h"
+#include "ufc_display_units.h"
 #include <rex/cvar.h>
 #include <rex/logging.h>
 #include <cstdint>
@@ -12,6 +13,7 @@ extern "C" void __imp__sub_827A0878(PPCContext& ctx, uint8_t* base);
 extern "C" void __imp__sub_82AA50B8(PPCContext& ctx, uint8_t* base);
 
 REX_HOOK_RAW(sub_827A0878) {
+  if (ufc_display_units::ReplaceNarrow(ctx, base)) return;
   const uint32_t fmt = ctx.r5.u32, dst = ctx.r3.u32, lr = uint32_t(ctx.lr), v = ctx.r6.u32, v2 = ctx.r7.u32;
   __imp__sub_827A0878(ctx, base);
   if (!REXCVAR_GET(ufc_caf_thumb_diag) || fmt < 0x82000000u || fmt >= 0x84000000u || dst < 0x40000000u) return;

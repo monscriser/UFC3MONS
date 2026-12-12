@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="322" viewBox="0 0 760 322" role="img" aria-labelledby="title desc"><title id="title">Portátil modesto: GeForce MX130 (2 GB)</title><desc id="desc">Core i5-8265U, 8 GB, GeForce MX130, Linux Mint 22.3, NVIDIA 535 · Reborn, peleas de 90 s · referencia del requisito mínimo</desc><style>.t{fill:#191919;font:600 17px -apple-system,Segoe UI,Helvetica,Arial,sans-serif}.s{fill:#666666;font:12px -apple-system,Segoe UI,Helvetica,Arial,sans-serif}.p{fill:#191919;font:600 13px -apple-system,Segoe UI,Helvetica,Arial,sans-serif}.l{fill:#191919;font:13px -apple-system,Segoe UI,Helvetica,Arial,sans-serif}.v{fill:#191919;font:600 12px -apple-system,Segoe UI,Helvetica,Arial,sans-serif}.g{stroke:#d9d9d9;stroke-width:1}.old{fill:#8c8c8c}.legacy{fill:#257de0}.native{fill:#f47230}.ally{fill:#257de0}.mx{fill:#257de0}.fg{fill:#f47230}</style>
+<text class="t" x="0" y="22">Portátil modesto: GeForce MX130 (2 GB)</text>
+<text class="s" x="0" y="42">Core i5-8265U, 8 GB, GeForce MX130, Linux Mint 22.3, NVIDIA 535 · Reborn, peleas de 90 s · referencia del requisito mínimo</text>
+<text class="p" x="0" y="82">FPS medio por resolución interna <tspan class="s">· más alto es mejor</tspan></text>
+<line class="g" x1="190" y1="90" x2="190" y2="262"/>
+<text class="l" x="180" y="109" text-anchor="end">escala 0,5 (360p)</text>
+<path class="mx" d="M190,94 h416.0 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-416.0 z"/>
+<text class="v" x="616.0" y="109">51,4 FPS</text>
+<text class="l" x="180" y="137" text-anchor="end">escala 0,75 (540p)</text>
+<path class="mx" d="M190,122 h352.3 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-352.3 z"/>
+<text class="v" x="552.3" y="137">43,6 FPS</text>
+<text class="l" x="180" y="165" text-anchor="end">720p</text>
+<path class="mx" d="M190,150 h249.3 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-249.3 z"/>
+<text class="v" x="449.3" y="165">31,0 FPS</text>
+<text class="l" x="180" y="193" text-anchor="end">900p</text>
+<path class="mx" d="M190,178 h201.1 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-201.1 z"/>
+<text class="v" x="401.1" y="193">25,1 FPS</text>
+<text class="l" x="180" y="221" text-anchor="end">1080p</text>
+<path class="mx" d="M190,206 h134.1 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-134.1 z"/>
+<text class="v" x="334.1" y="221">16,9 FPS</text>
+<text class="l" x="180" y="249" text-anchor="end">720p · Legacy</text>
+<path class="old" d="M190,234 h186.4 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-186.4 z"/>
+<text class="v" x="386.4" y="249">23,3 FPS</text>
+</svg>

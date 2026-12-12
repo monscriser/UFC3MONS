@@ -1,7 +1,12 @@
 #pragma once
+#include "ufc_upscalers.h"
 #include "ufc_cpu_info.h"
 #include "ufc_localization.h"
-#include "ufc_resolution.h"
+#include "ufc_graphics_recovery.h"
+#include "ufc_achievement_state.h"
+#include "ufc_button_icons.h"
+#include "ufc_hd_textures.h"
+#include "ufc_save_backup.h"
 #include <atomic>
 #include <thread>
 #include <chrono>
@@ -22,12 +27,64 @@ inline void ForwardSignal(int value){if(signal_child>0)kill(signal_child,value);
 inline void InstallSignalForwarding(){signal(SIGTERM,ForwardSignal);signal(SIGINT,ForwardSignal);}
 #endif
 inline std::string Stamp(){auto now=std::chrono::system_clock::now();auto t=std::chrono::system_clock::to_time_t(now);std::ostringstream out;out<<std::put_time(std::localtime(&t),"%Y%m%d-%H%M%S")<<'-'<<std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();return out.str();}
+// Save backups (user decisions 11/12/2026, RecompLauncher plan): a visible folder beside the game folder (or the ISO),
+// so it survives an uninstall; Storage(game)/backups when the player cannot write there (for example Program Files).
+inline fs::path SaveBackupFolder(const Installation& installation){
+ const auto base=(installation.iso.empty()?installation.game:installation.iso).lexically_normal();
+ const auto beside=(base.has_filename()?base:base.parent_path()).parent_path()/"UFC3MONS - Backups de save";
+ std::error_code e;fs::create_directories(beside,e);
+ if(!e){const auto probe=beside/".write-test";bool writable=false;{std::ofstream test(probe);writable=bool(test);}if(writable){fs::remove(probe,e);return beside;}}
+ return Storage(installation.game)/"backups";
+}
+// The backups listed newest first (the F1 picks one with the controller: no file dialog in Steam Game Mode).
+inline std::vector<fs::path> SaveBackups(const Installation& installation){
+ std::vector<std::pair<fs::file_time_type,fs::path>> found;std::error_code e;
+ for(fs::directory_iterator it(SaveBackupFolder(installation),e),end;!e&&it!=end;it.increment(e))
+  if(it->is_regular_file(e)&&it->path().extension()==".zip")found.emplace_back(it->last_write_time(e),it->path());
+ std::sort(found.begin(),found.end(),[](const auto& a,const auto& b){return a.first>b.first;});
+ std::vector<fs::path> out;for(auto& f:found)out.push_back(f.second);return out;
+}
+// A restore picked in the F1 waits for the next game start (the running game holds the save): the ZIP's path here.
+inline fs::path PendingRestoreFile(const fs::path& game){return Storage(game)/"config"/"restore-save-pending.txt";}
+inline void ApplyPendingSaveRestore(const Installation& installation){
+ const auto pending=PendingRestoreFile(installation.game);std::error_code e;
+ if(!fs::is_regular_file(pending,e))return;
+ const auto zip=Path(Trim(ReadText(pending)));fs::remove(pending,e);
+ try{
+  save_backup::Restore(Storage(installation.game)/"user",zip,SaveBackupFolder(installation),"save-before-restore-"+Stamp()+".zip");
+ }catch(const std::exception&){}  // not a backup made here, or gone: the save stays as it is
+}
+// A light backup at each game start, the 5 newest kept (save-auto-*.zip); the player's own backups are never removed.
+inline void AutoSaveBackup(const Installation& installation){
+ const auto user=Storage(installation.game)/"user";std::error_code e;
+ if(!fs::is_directory(user,e))return;
+ try{
+  const auto folder=SaveBackupFolder(installation);
+  save_backup::Backup(user,folder,"save-auto-"+Stamp()+".zip");
+  std::vector<fs::path> autos;for(const auto& zip:SaveBackups(installation))if(zip.filename().string().rfind("save-auto-",0)==0)autos.push_back(zip);
+  for(size_t i=5;i<autos.size();++i)fs::remove(autos[i],e);
+ }catch(const std::exception&){}  // no save yet, or the folder is read-only: the game starts anyway
+}
 inline fs::path GameBinary(const fs::path& bundle,bool original=false){
 #ifdef _WIN32
  return bundle/(original?"ufc3-original-v48.exe":"ufc3-launcher-l1.exe");
 #else
  return bundle/(original?"ufc3-original-v48":"ufc3-launcher-l1");
 #endif
+}
+// 1.13: the same game built for x86-64-v3 (AVX2), next to the compatibility executable above, which every package keeps.
+inline fs::path OptimizedGameBinary(const fs::path& bundle,bool original=false){
+#ifdef _WIN32
+ return bundle/(original?"ufc3-original-v48-avx2.exe":"ufc3-launcher-l1-avx2.exe");
+#else
+ return bundle/(original?"ufc3-original-v48-avx2":"ufc3-launcher-l1-avx2");
+#endif
+}
+// The executable this computer runs: the optimized one when the CPU has every x86-64-v3 extension, the file is there
+// and --disable-avx2 was not given; otherwise the compatibility one.
+inline fs::path GameExecutable(const fs::path& bundle,bool original,const CpuInfo& cpu){
+ const auto optimized=OptimizedGameBinary(bundle,original);
+ return *CompatibilityReason(cpu,fs::is_regular_file(optimized))?GameBinary(bundle,original):optimized;
 }
 inline void OpenFolder(const fs::path& path){fs::create_directories(path);
 #ifdef _WIN32
@@ -54,6 +111,52 @@ inline double MeasuredFps(const fs::path& directory){
  if(values.size()<5)return -1;
  std::vector<double> tail(values.end()-std::min<size_t>(values.size(),30),values.end());std::sort(tail.begin(),tail.end());return tail[tail.size()/2];
 }
+inline void RecordDiagnosticResult(const fs::path& directory, const GraphicsLaunch& graphics, int code, bool cancelled=false) {
+ if(directory.empty() || graphics.marker.empty())return;
+ try {
+  const auto backend=graphics.native?"native":"xenos";
+  const bool ready=Trim(ReadText(graphics.marker))==backend;
+  const auto output=SelectedResolution(graphics.requested.output);
+  const auto scale=graphics.requested.fsr1?1:output.scale;
+  const std::string internal=graphics.native?
+    NativeInternalLabels[std::clamp(graphics.requested.native_internal,0,NativeInternalCount-1)]:
+    std::to_string(1280*scale)+" x "+std::to_string(720*scale);
+  std::ostringstream data;
+  data<<"failed="<<(!cancelled&&(code!=0||(graphics.native&&!ready)))<<"\nexit_code="<<code
+      <<"\neffective_backend="<<(ready?backend:"unavailable")<<'\n';
+  if(ready)data<<"internal_resolution="<<internal<<"\noutput_resolution="<<output.width<<" x "<<output.height<<'\n';
+  AtomicText(directory/"diagnostic-result.ini",data.str());
+ }catch(...){}
+}
+
+// The shaders are compiled once, on the first game after an install or an update (Legacy and Native alike): the
+// launcher runs the game hidden with --ufc_precompile_only first, then the game. This stamp says for which build and
+// renderer it was done (a failed run is stamped too: the game works without it, and is not held up every time).
+inline fs::path NativePrecompileProgressFile(const fs::path& game){return Storage(game)/"cache"/"precompile-native.progress";}
+inline fs::path ShaderStampFile(const fs::path& game,bool native){return Storage(game)/"cache"/(native?"shaders-ready-native.txt":"shaders-ready-legacy.txt");}
+inline std::string ShaderStampText(const fs::path& bundle,bool native){
+ std::string text=std::string(BuildId)+'\n';std::error_code e;
+#ifdef _WIN32
+ const char* plugin=native?"rexgpu-native.dll":"rexgpu-xenos.dll";const char* runtime="librexruntime.dll";
+#else
+ const char* plugin=native?"librexgpu-native.so":"librexgpu-xenos.so";const char* runtime="librexruntime.so";
+#endif
+ for(const auto& file:{bundle/plugin,bundle/runtime}){const auto size=fs::file_size(file,e);if(!e)text+=U8(file.filename())+' '+std::to_string(size)+'\n';}
+ return text;
+}
+inline bool ShadersPending(const fs::path& bundle,const fs::path& game,bool native){
+ std::error_code e;if(!fs::is_regular_file(ShaderStampFile(game,native),e))return true;
+ return ReadText(ShaderStampFile(game,native))!=ShaderStampText(bundle,native);
+}
+inline void MarkShadersDone(const fs::path& bundle,const fs::path& game,bool native){
+ try{std::error_code e;fs::create_directories(ShaderStampFile(game,native).parent_path(),e);AtomicText(ShaderStampFile(game,native),ShaderStampText(bundle,native));}catch(...){}
+}
+// Native's progress file: "<state> <done> <total>" (compiling, saving, done, failed).
+inline bool NativePrecompileProgress(const fs::path& game,int& done,int& total,std::string& state){
+ std::istringstream line(ReadText(NativePrecompileProgressFile(game)));done=total=0;state.clear();
+ return bool(line>>state>>done>>total);
+}
+
 class Session{
  std::thread waiter_;std::atomic<bool> running_{false};std::atomic<int> code_{-1};fs::path directory_;bool diagnostics_=false;
  public:
@@ -62,11 +165,15 @@ class Session{
  void Wait(){if(waiter_.joinable())waiter_.join();}
  // precompile=true: optional "Pre-compile shaders" run. The game creates every stored pipeline with this
  // GPU's driver and closes before the title starts (windowed, log in cache/precompile.log).
- void Start(const fs::path& bundle,const Installation& installation,const Settings& settings,bool precompile=false){
-  if(Running())throw std::runtime_error("Ja existe uma partida aberta por este launcher.");Wait();Register(installation);settings.Save(installation.game);
+ void Start(const fs::path& bundle,const Installation& installation,Settings& preferred,bool precompile=false,bool safe_video=false){
+  if(Running())throw std::runtime_error("Já existe uma partida aberta por este launcher.");Wait();Register(installation);
+  if(!precompile){ApplyPendingSaveRestore(installation);AutoSaveBackup(installation);}
+  if(!safe_video)preferred.Save(installation.game);
+  auto settings=preferred;
+  if(safe_video)GraphicsRecovery::SafeMode(settings);
   bool original=!installation.iso.empty()||Hash(installation.game/"default.xex")==OriginalSHA;
   // 1.9 AVX2.md: refuse a CPU below the game executable's instruction set before starting it (the front door has no SSE4 code).
-  {const auto cpu=DetectCpu();const auto missing=MissingCpuRequirement(cpu,original);if(!missing.empty())throw std::runtime_error("Processador incompativel / Incompatible processor: "+cpu.brand+"\n\nFalta / Missing: "+missing+"\n\nO UFC3MONS exige um processador x86-64 com SSSE3 e SSE4.1"+std::string(original?"":" (SSE4.2 no Reborn para Windows)")+". AVX2 nao e necessario.\nUFC3MONS requires an x86-64 processor with SSSE3 and SSE4.1"+std::string(original?"":" (SSE4.2 for Reborn on Windows)")+". AVX2 is not required.");}
+  {const auto cpu=DetectCpu();const auto missing=MissingCpuRequirement(cpu,original);if(!missing.empty())throw std::runtime_error("Processador incompatível / Incompatible processor: "+cpu.brand+"\n\nFalta / Missing: "+missing+"\n\nO UFC3MONS exige um processador x86-64 com SSSE3 e SSE4.1"+std::string(original?"":" (SSE4.2 no Reborn para Windows)")+". AVX2 nao e necessario.\nUFC3MONS requires an x86-64 processor with SSSE3 and SSE4.1"+std::string(original?"":" (SSE4.2 for Reborn on Windows)")+". AVX2 is not required.");}
   if(!original)PrepareLocalizedNames(installation.game,settings.game_language);
   auto qa_bool=[](const char* key,bool normal){const auto* v=std::getenv(key);return v&&std::string_view(v)=="1"?true:v&&std::string_view(v)=="0"?false:normal;};
   const bool shirt_aliases=!original&&qa_bool("UFC_QA_SHIRT_ALIASES",true);
@@ -76,19 +183,40 @@ class Session{
   const bool memory_watch_blocks=qa_bool("UFC_QA_MEMORY_WATCH_BLOCKS",true);
   const bool gym_layout_fix=qa_bool("UFC_QA_GYM_LAYOUT_FIX",true);
   const bool forced_logs=std::getenv("UFC_FORCE_SESSION_LOGS")&&std::string_view(std::getenv("UFC_FORCE_SESSION_LOGS"))=="1";
-  const bool write_logs=settings.write_logs||forced_logs;const bool performance_diag=write_logs&&qa_bool("UFC_QA_MEASURE",false)/*Ally 18/11/2026: logs alone no longer start the 2 s telemetry, per-frame wait log and /proc dumps (20 MB of log per 5 min in a Career fight); UFC_QA_MEASURE=1 turns them on*/;const bool gpu_timing_diag=performance_diag&&qa_bool("UFC_QA_GPU_TIMING",false);diagnostics_=write_logs&&qa_bool("UFC_QA_DIAGNOSTICS",false);auto root=Storage(installation.game);auto exe=GameBinary(bundle,original);if(!fs::is_regular_file(exe))throw std::runtime_error("O executavel nativo nao acompanha este launcher. Extraia o pacote completo.");
+  const bool native=settings.renderer==1;
+  const bool write_logs=settings.write_logs||forced_logs||native;const bool performance_diag=write_logs&&qa_bool("UFC_QA_MEASURE",false)/*Ally 18/11/2026: logs alone no longer start the 2 s telemetry, per-frame wait log and /proc dumps (20 MB of log per 5 min in a Career fight); UFC_QA_MEASURE=1 turns them on*/;const bool gpu_timing_diag=performance_diag&&qa_bool("UFC_QA_GPU_TIMING",false);diagnostics_=write_logs&&qa_bool("UFC_QA_DIAGNOSTICS",false);auto root=Storage(installation.game);auto exe=GameBinary(bundle,original);if(!fs::is_regular_file(exe))throw std::runtime_error("O executável nativo não acompanha este launcher. Extraia o pacote completo.");exe=GameExecutable(bundle,original,DetectCpu());
 #ifdef _WIN32
   // Item 13: check the runtime files before starting, so a missing DLL is reported here and not as a silent crash.
   for(auto name:{"librexruntime.dll","rexgpu-xenos.dll","libc++.dll","libunwind.dll"})if(!fs::is_regular_file(bundle/name))throw std::runtime_error(std::string("Arquivo ausente na pasta data: ")+name+". Extraia o pacote completo.");
 #endif
+  if(native){
 #ifdef _WIN32
-  HANDLE lock=CreateFileW((root/"game.lock").c_str(),GENERIC_READ|GENERIC_WRITE,0,nullptr,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);if(lock==INVALID_HANDLE_VALUE)throw std::runtime_error("Outra sessao esta usando esta instalacao. Feche-a antes de jogar.");
+   constexpr auto plugin="rexgpu-native.dll";
+#else
+   constexpr auto plugin="librexgpu-native.so";
+#endif
+   if(!fs::is_regular_file(bundle/plugin)){
+    GraphicsRecovery::RecordFailure(GraphicsRecovery::File(installation.game,true));
+    throw std::runtime_error(std::string("Vulkan Native indisponível: ")+plugin+" ausente. Selecione Vulkan Legacy.");
+   }
+  }
+#ifdef _WIN32
+  HANDLE lock=CreateFileW((root/"game.lock").c_str(),GENERIC_READ|GENERIC_WRITE,0,nullptr,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);if(lock==INVALID_HANDLE_VALUE)throw std::runtime_error("Outra sessão está usando esta instalação. Feche-a antes de jogar.");
   const char* platform="windows";
 #else
-  int lock=open((root/"game.lock").c_str(),O_RDWR|O_CREAT|O_CLOEXEC,0600);if(lock<0||flock(lock,LOCK_EX|LOCK_NB)){if(lock>=0)close(lock);throw std::runtime_error("Outra sessao esta usando esta instalacao.");}
+  int lock=open((root/"game.lock").c_str(),O_RDWR|O_CREAT|O_CLOEXEC,0600);if(lock<0||flock(lock,LOCK_EX|LOCK_NB)){if(lock>=0)close(lock);throw std::runtime_error("Outra sessão está usando esta instalação.");}
   const char* platform="linux";
 #endif
   const auto session_id=NewLogSessionId();
+  GraphicsLaunch graphics{GraphicsRecovery::File(installation.game,native),{},native,
+                          {0,true,native?settings.native_fullscreen:settings.fullscreen,
+                           native?settings.native_fsr1:settings.fsr1,
+                           settings.output,settings.native_internal,
+                           native?settings.native_present_mode:settings.present_mode}};
+  if(!precompile){
+   graphics.marker=root/"config"/("graphics-"+session_id+".ready");
+   if(safe_video)graphics.recovery.clear();
+  }else graphics.recovery.clear();  // the shaders' run says nothing about the video settings
   directory_=write_logs?root/"logs"/(std::string(platform)+"-"+(original?"original":"reborn")+"-"+session_id):fs::path{};if(write_logs)fs::create_directories(directory_);
 #ifdef _WIN32
   const std::string null_device="NUL";
@@ -96,8 +224,10 @@ class Session{
   const std::string null_device="/dev/null";
 #endif
 
-  std::vector<std::string> args={U8(exe),"--gpu_plugin=xenos","--ufc_configurator=false","--game_data_root="+U8(installation.game),"--log_file="+(write_logs?U8(directory_/"ufc3.log"):null_device),write_logs?"--log_level=info":"--log_level=off","--readback_resolve=full","--ufc_cp_fast_registers=false",settings.fullscreen?"--fullscreen=true":"--fullscreen=false",settings.fps?"--ufc_show_fps=true":"--ufc_show_fps=false","--vsync=true",settings.keyboard?"--mnk_mode=true":"--mnk_mode=false",settings.mouse?"--mnk_mouse=true":"--mnk_mouse=false","--mnk_sensitivity="+std::to_string(settings.sensitivity)};
-  if(write_logs){args.push_back("--ufc_session_id="+session_id);args.push_back(std::string("--ufc_session_edition=")+(original?"original":"reborn"));}
+  std::vector<std::string> args={U8(exe),native?"--gpu_plugin=native":"--gpu_plugin=xenos","--ufc_configurator=false","--game_data_root="+U8(installation.game),"--log_file="+(write_logs?U8(directory_/"ufc3.log"):null_device),write_logs?"--log_level=info":"--log_level=off","--readback_resolve=full","--ufc_cp_fast_registers=false",graphics.requested.fullscreen?"--fullscreen=true":"--fullscreen=false",settings.fps?"--ufc_show_fps=true":"--ufc_show_fps=false","--vsync=true",settings.keyboard?"--mnk_mode=true":"--mnk_mode=false",settings.mouse?"--mnk_mouse=true":"--mnk_mouse=false","--mnk_sensitivity="+std::to_string(settings.sensitivity)};
+  if(!graphics.marker.empty())args.push_back("--ufc_graphics_ready_file="+U8(graphics.marker));
+  if(write_logs)args.push_back("--ufc_session_id="+session_id);
+  args.push_back(std::string("--ufc_session_edition=")+(original?"original":"reborn"));
   if(!original)args.push_back(std::string("--ufc_reborn_gym_layout=")+(gym_layout_fix?"true":"false"));
   if(!original)args.push_back(std::string("--ufc_reborn_shirt_aliases=")+(shirt_aliases?"true":"false"));
   args.push_back(std::string("--ufc_submit_before_wait=")+(early_submit?"true":"false"));
@@ -106,9 +236,29 @@ class Session{
   args.push_back(std::string("--ufc_memory_watch_batch=")+(memory_batch?"true":"false"));
   args.push_back("--ufc_memory_watch_batch_verify=false");
   args.push_back(std::string("--ufc_texture_set_cache=")+(texture_cache?"true":"false"));
-  args.push_back(std::string("--ufc_present_parameter_diagnostics=")+(write_logs?"true":"false"));
+  args.push_back(std::string("--ufc_present_parameter_diagnostics=")+((write_logs&&!native)||diagnostics_?"true":"false"));
 
-  AppendResolutionArguments(args,settings.output,settings.fsr1);
+  if(native) AppendNativeResolutionArguments(args,settings.native_internal,settings.native_fsr1,settings.native_present_mode);
+  else AppendResolutionArguments(args,settings.output,settings.fsr1);
+  args.push_back(std::string("--ufc_exclusive_fullscreen=")+(settings.exclusive_fullscreen?"true":"false"));
+  if(native)args.push_back("--native_x_renderer_antialiasing="+upscalers::Argument(settings.antialiasing,settings.upscaling));
+  if(native&&settings.shadows)args.push_back(std::string("--native_x_renderer_shadow_scale=")+(settings.shadows==1?"2":"4"));
+  if(native)args.push_back(std::string("--native_x_renderer_frame_generation=")+upscalers::FrameGenerationArgument(settings.frame_generation));
+#ifndef _WIN32
+  // The renderer cannot ask SDL, which lives in this program.
+  if(native)if(const int hz=upscalers::RefreshRate();hz>0)setenv("UFC3MONS_DISPLAY_HZ",std::to_string(hz).c_str(),1);
+#endif
+  if(native)args.push_back(std::string("--native_x_renderer_frame_generation_by=")+(settings.generation_by==1?"dlss":"fsr"));
+  if(native&&hd_textures::Enabled(bundle))args.push_back("--native_x_renderer_hd_textures="+U8(hd_textures::Folder(bundle)));
+  if(!precompile){
+   // Cosmetic: without the icons the game shows its own.
+   try{if(const auto icons=button_icons::Prepare(settings,bundle,root/"cache"/"button-icons");!icons.empty()){if(native)args.push_back("--native_x_renderer_button_icons="+U8(icons));args.push_back("--ufc_button_fonts="+U8(icons));}}catch(const std::exception&){}
+  }
+  try{achievements::Preserve(achievements::UnlockPath(Storage(installation.game)/"user"/(original?"Original-static-v48":"Reborn-static-r9"),0x5451087D));}catch(const std::exception&){}
+  args.push_back(std::string("--ufc_trophy_notice=")+(settings.trophy_notice?"true":"false"));
+  args.push_back(std::string("--ufc_trophy_sound=")+(settings.trophy_sound?"true":"false"));
+  args.push_back(std::string("--ufc_trophy_xbox=")+(settings.trophy_xbox?"true":"false"));
+  args.push_back(std::string("--ufc_switch_controller=")+(button_icons::Selected(settings)==button_icons::Nintendo?"true":"false"));
   // P14.11 texture filtering: launcher choice -> SDK anisotropic_override (-1 game, 0 off, 2 = 2x, 3 = 4x (SDK default), 4 = 8x, 5 = 16x).
   {static const int aniso[]={-1,0,2,3,4,5};args.push_back("--anisotropic_override="+std::to_string(aniso[std::clamp(settings.texture_filter,0,5)]));}
   if(!installation.iso.empty())args.push_back("--ufc_iso_path="+U8(installation.iso));
@@ -127,6 +277,8 @@ class Session{
   args.push_back("--ufc_mods_dir="+U8(Storage(installation.game)/"mods"));
   args.push_back(std::string("--ufc_full_training_rewards=")+(settings.full_training_rewards?"true":"false"));
   args.push_back(std::string("--ufc_full_technique_rewards=")+(settings.full_technique_rewards?"true":"false"));
+  args.push_back(std::string("--ufc_max_skill_training=")+(settings.max_skill_training?"true":"false"));
+  args.push_back(std::string("--ufc_multi_skill_training=")+(settings.multi_skill_training?"true":"false"));
   args.push_back(std::string("--ufc_rex_steady_skin_light=")+(settings.steady_skin_light?"true":"false"));
   AtomicText(CheatsFile(),CheatsText(settings));args.push_back("--ufc_cheats_file="+U8(CheatsFile()));
   // The preserving synchronous backend is required until async fidelity is validated.
@@ -143,9 +295,11 @@ class Session{
   if(diagnostics_)args.push_back("--ufc_language_diagnostics=true");
   args.push_back("--user_language="+std::to_string(LanguageIds[std::clamp(settings.game_language,0,5)]));
   for(size_t i=0;i<settings.binds.size();++i)args.push_back(std::string("--keybind_")+BindNames[i]+"="+settings.binds[i]);
-  if(precompile){for(auto& a:args){if(a.rfind("--fullscreen=",0)==0)a="--fullscreen=false";else if(a.rfind("--log_file=",0)==0)a="--log_file="+U8(root/"cache"/"precompile.log");else if(a.rfind("--log_level=",0)==0)a="--log_level=info";}
-   std::error_code e;fs::create_directories(root/"cache",e);fs::remove(root/"cache"/"precompile.log",e);args.push_back("--ufc_precompile_only=true");}
-  if(write_logs){std::ofstream manifest(directory_/"launch.txt");manifest<<"manifest_format=2\nbuild_id="<<BuildId<<"\nsession_id="<<session_id<<"\nedition="<<(original?"original":"reborn")<<"\nlaunch_mode=gameplay\nin_game_mode=not_observed_by_launcher\nlogs_enabled=1\ndiagnostics="<<diagnostics_<<"\nperformance_diag="<<performance_diag<<"\nmeasurement_schema=P5-schema2-2s\nmeasurement_interval_s=2\ngpu_timing_requested="<<gpu_timing_diag<<"\nmeasurement_gpu_timestamps="<<gpu_timing_diag<<"\nmeasurement_wait_frames="<<performance_diag<<"\nmeasurement_resource_timing=0\nmeasurement_limit=existing_rotating_log;16MiB;8_files;driver_sensors_optional;no_scene_detection\ngym_layout_fix="<<(!original&&gym_layout_fix)<<"\nufc_reborn_shirt_aliases="<<shirt_aliases<<"\nufc_memory_watch_batch="<<memory_batch<<"\nufc_texture_set_cache="<<texture_cache<<"\nufc_memory_watch_blocks="<<memory_watch_blocks<<"\nufc_memory_watch_verify=0"<<"\nearly_submit="<<early_submit<<"\nversion="<<Version<<"\nplatform="<<platform<<"\ngame="<<U8(installation.game)<<"\nexe_sha256="<<Hash(exe)<<"\nxex_sha256="<<(original?OriginalSHA:GuestSHA)<<"\nreadback_resolve=full\n";for(auto& a:args)manifest<<std::quoted(a)<<'\n';
+  if(precompile){for(auto& a:args){if(a.rfind("--fullscreen=",0)==0)a="--fullscreen=false";else if(a.rfind("--log_file=",0)==0)a="--log_file="+U8(root/"cache"/"precompile.log");else if(a.rfind("--log_level=",0)==0)a=native?"--log_level=info":"--log_level=debug";/* Legacy logs each pipeline it creates only at debug: the progress counts those lines (about 90 KB) */}
+   std::error_code e;fs::create_directories(root/"cache",e);fs::remove(root/"cache"/"precompile.log",e);args.push_back("--ufc_precompile_only=true");
+   // Vulkan Native: D129's preparation (the stored pipelines made for this GPU), progress in a file the launcher reads.
+   if(native){const auto progress=NativePrecompileProgressFile(installation.game);fs::remove(progress,e);args.push_back("--native_x_renderer_prepare_pipelines="+U8(progress));}}
+  if(write_logs){std::ofstream manifest(directory_/"launch.txt");manifest<<"manifest_format=2\nbuild_id="<<BuildId<<"\nsession_id="<<session_id<<"\nedition="<<(original?"original":"reborn")<<"\nlaunch_mode=gameplay\nin_game_mode=not_observed_by_launcher\nlogs_enabled=1\ndiagnostics="<<diagnostics_<<"\nperformance_diag="<<performance_diag<<"\nmeasurement_schema=P5-schema2-2s\nmeasurement_interval_s=2\ngpu_timing_requested="<<gpu_timing_diag<<"\nmeasurement_gpu_timestamps="<<gpu_timing_diag<<"\nmeasurement_wait_frames="<<performance_diag<<"\nmeasurement_resource_timing=0\nmeasurement_limit=existing_rotating_log;16MiB;8_files;driver_sensors_optional;no_scene_detection\ngym_layout_fix="<<(!original&&gym_layout_fix)<<"\nufc_reborn_shirt_aliases="<<shirt_aliases<<"\nufc_memory_watch_batch="<<memory_batch<<"\nufc_texture_set_cache="<<texture_cache<<"\nufc_memory_watch_blocks="<<memory_watch_blocks<<"\nufc_memory_watch_verify=0"<<"\nearly_submit="<<early_submit<<"\nversion="<<Version<<"\nplatform="<<platform<<"\ngame="<<U8(installation.game)<<"\nexe_sha256="<<Hash(exe)<<"\nxex_sha256="<<(original?OriginalSHA:GuestSHA)<<"\ngpu_plugin_requested="<<(native?"native":"xenos")<<"\nreadback_resolve=full\n";for(auto& a:args)manifest<<std::quoted(a)<<'\n';
   for(auto& f:fs::directory_iterator(bundle))if(f.is_regular_file()&&(f.path().extension()==".dll"||f.path().extension()==".so"))manifest<<U8(f.path().filename())<<'='<<Hash(f.path())<<'\n';manifest.close();}
 #ifdef _WIN32
   // v70: exact on-demand resolve readback (about 60 FPS in fight; FULL waited and ran at 30).
@@ -157,7 +311,7 @@ class Session{
   HANDLE output=CreateFileW(stdout_path.c_str(),GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,&inherit,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
   HANDLE errors=CreateFileW(stderr_path.c_str(),GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,&inherit,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
   HANDLE input=CreateFileW(L"NUL",GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE,&inherit,OPEN_EXISTING,0,nullptr);
-  if(output==INVALID_HANDLE_VALUE||errors==INVALID_HANDLE_VALUE||input==INVALID_HANDLE_VALUE){if(output!=INVALID_HANDLE_VALUE)CloseHandle(output);if(errors!=INVALID_HANDLE_VALUE)CloseHandle(errors);if(input!=INVALID_HANDLE_VALUE)CloseHandle(input);CloseHandle(lock);throw std::runtime_error("Nao foi possivel preparar a saida do jogo.");}
+  if(output==INVALID_HANDLE_VALUE||errors==INVALID_HANDLE_VALUE||input==INVALID_HANDLE_VALUE){if(output!=INVALID_HANDLE_VALUE)CloseHandle(output);if(errors!=INVALID_HANDLE_VALUE)CloseHandle(errors);if(input!=INVALID_HANDLE_VALUE)CloseHandle(input);CloseHandle(lock);throw std::runtime_error("Não foi possível preparar a saída do jogo.");}
   // P14.10: pre-compile run starts hidden (the first ShowWindow of the game uses this; the game also hides itself).
   if(precompile){startup.dwFlags|=STARTF_USESHOWWINDOW;startup.wShowWindow=SW_HIDE;}
   startup.dwFlags|=STARTF_USESTDHANDLES;startup.hStdOutput=output;startup.hStdError=errors;startup.hStdInput=input;
@@ -175,9 +329,9 @@ class Session{
   }();
   BOOL launched=CreateProcessW(exe.c_str(),command.data(),nullptr,nullptr,TRUE,CREATE_UNICODE_ENVIRONMENT,measurement_environment.data(),bundle.c_str(),&startup,&process);
   CloseHandle(output);CloseHandle(errors);CloseHandle(input);
-  if(!launched){CloseHandle(lock);throw std::runtime_error("O Windows nao conseguiu iniciar o jogo.");}
+  if(!launched){const auto error=GetLastError();RecordDiagnosticResult(directory_,graphics,int(error));try{graphics.Finish(int(error),false);}catch(...){}CloseHandle(lock);throw std::runtime_error("O Windows não conseguiu iniciar o jogo.");}
   CloseHandle(process.hThread);running_=true;code_=-1;if(diagnostics_)ufc_record::Start(process.hProcess,directory_);
-  waiter_=std::thread([this,process,lock]{WaitForSingleObject(process.hProcess,INFINITE);DWORD code=0;GetExitCodeProcess(process.hProcess,&code);if(diagnostics_)ufc_record::Finish(directory_,int(code));CloseHandle(process.hProcess);CloseHandle(lock);code_=int(code);running_=false;});
+  waiter_=std::thread([this,process,lock,graphics]{WaitForSingleObject(process.hProcess,INFINITE);DWORD code=0;GetExitCodeProcess(process.hProcess,&code);if(diagnostics_)ufc_record::Finish(directory_,int(code));CloseHandle(process.hProcess);const bool cancelled=code==0xC000013AUL;RecordDiagnosticResult(directory_,graphics,int(code),cancelled);try{graphics.Finish(int(code),cancelled);}catch(...){}CloseHandle(lock);code_=int(code);running_=false;});
 #else
   std::vector<char*> argv;for(auto& a:args)argv.push_back(a.data());argv.push_back(nullptr);
   posix_spawn_file_actions_t actions;posix_spawn_file_actions_init(&actions);posix_spawn_file_actions_addchdir_np(&actions,bundle.c_str());
@@ -188,8 +342,8 @@ class Session{
   environment.push_back("UFC_ONDEMAND_READBACK=1");environment.push_back("UFC_ONDEMAND_MIN=1");for(auto key:MeasurementVariables)environment.push_back(std::string(key)+"="+(std::string_view(key)=="UFC_GPU_TIMING"?(gpu_timing_diag?"1":"0"):MeasurementValue(key,performance_diag)));environment.push_back(std::string("UFC_MEASURE_GPU=")+(gpu_timing_diag?"1":"0"));
   {static const char* modes[]={"mailbox","fifo","immediate"};std::erase_if(environment,[](const std::string& v){return v.rfind("UFC_PRESENT_MODE=",0)==0;});environment.push_back(std::string("UFC_PRESENT_MODE=")+modes[std::clamp(settings.present_mode,0,2)]);}
   std::vector<char*> child_environment;for(auto& value:environment)child_environment.push_back(value.data());child_environment.push_back(nullptr);
-  pid_t pid=-1;int error=posix_spawn(&pid,exe.c_str(),&actions,nullptr,argv.data(),child_environment.data());posix_spawn_file_actions_destroy(&actions);if(error){close(lock);throw std::runtime_error("Nao foi possivel iniciar o jogo Linux: "+std::to_string(error));}
-  signal_child=pid;running_=true;code_=-1;if(diagnostics_)ufc_record::Start(pid,directory_);waiter_=std::thread([this,pid,lock]{int status=0;while(waitpid(pid,&status,0)<0&&errno==EINTR){};signal_child=0;int code=WIFEXITED(status)?WEXITSTATUS(status):128+WTERMSIG(status);if(diagnostics_)ufc_record::Finish(directory_,code);close(lock);code_=code;running_=false;});
+  pid_t pid=-1;int error=posix_spawn(&pid,exe.c_str(),&actions,nullptr,argv.data(),child_environment.data());posix_spawn_file_actions_destroy(&actions);if(error){RecordDiagnosticResult(directory_,graphics,error);try{graphics.Finish(error,false);}catch(...){}close(lock);throw std::runtime_error("Não foi possível iniciar o jogo Linux: "+std::to_string(error));}
+  signal_child=pid;running_=true;code_=-1;if(diagnostics_)ufc_record::Start(pid,directory_);waiter_=std::thread([this,pid,lock,graphics]{int status=0;while(waitpid(pid,&status,0)<0&&errno==EINTR){};signal_child=0;int code=WIFEXITED(status)?WEXITSTATUS(status):128+WTERMSIG(status);if(diagnostics_)ufc_record::Finish(directory_,code);const bool cancelled=WIFSIGNALED(status)&&(WTERMSIG(status)==SIGINT||WTERMSIG(status)==SIGTERM);RecordDiagnosticResult(directory_,graphics,code,cancelled);try{graphics.Finish(code,cancelled);}catch(...){}close(lock);code_=code;running_=false;});
 #endif
  }
 };

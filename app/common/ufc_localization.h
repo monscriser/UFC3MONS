@@ -3,6 +3,8 @@
 #include <set>
 #include <string_view>
 #include "ufc_reborn_pt_overrides.h"
+#include "ufc_pt_texts.h"
+#include <unordered_map>
 namespace ufc {
 inline constexpr const char* LanguageCodes[]={"EN","PT","ES","FR","IT","DE"};
 inline constexpr uint32_t LanguageIds[]={1,9,5,4,6,3};
@@ -44,6 +46,167 @@ inline void LocalizePortuguesePauseMenu(std::vector<Group>& groups) {
    text.bytes = translated;
  }
 }
+// "PRIDE" "referee": first and last name of character 507 (Nf0507, Nl0507), used by nobody else.
+inline void LocalizePortuguesePrideReferee(std::vector<Group>& groups) {
+ struct Label { uint32_t key; const char16_t* text; };
+ static constexpr Label referee[] = {{0xA3ED092F, u"Árbitro do"}, {0x650917D5, u"PRIDE"}};
+ const auto group = std::find_if(groups.begin(), groups.end(), [](const Group& value) { return value.id == 0x050C5D71u; });
+ if (group == groups.end()) return;
+ for (const auto& [key, text] : referee) {
+  const auto value = std::find_if(group->strings.begin(), group->strings.end(),
+                                  [key = key](const Text& entry) { return entry.id == key; });
+  if (value != group->strings.end()) value->bytes = Utf16(text);
+ }
+}
+inline void LocalizePortugueseUfcRefereeLabel(std::vector<Group>& groups) {
+ const auto group = std::find_if(groups.begin(), groups.end(), [](const Group& value) {
+  return value.id == 0x687720ACu;
+ });
+ if (group == groups.end()) return;
+ const auto previous = Utf16(u"REFEREE");
+ const auto translated = Utf16(u"ÁRBITRO");
+ for (auto& text : group->strings) {
+  if (text.id == 0x385F9965u && text.bytes == previous) text.bytes = translated;
+ }
+}
+// Rog Ally test, 10/12/2026: the pre-fight presentation also showed "BORN" under each fighter's city (generic.ytx,
+// career.ytx), read from the English table in Reborn's Portuguese session. The game's own Portuguese tables say
+// "ORIGEM" for these same keys. The "Referee" under the referee's name is a texture (ufc_pt_referee.h); on_contents.ytx's
+// "Referee", patched here at first, is a highlight reel search tag (an EN table with it renamed left the card as it was).
+inline void LocalizePortugueseEnglishPresentation(std::vector<Group>& groups, std::string_view file) {
+ struct Label { uint32_t group, key; const char16_t* previous; const char16_t* value; };
+ static constexpr Label labels[] = {
+   {0x687720ACu, 0x375F97F5u, u"BORN", u"ORIGEM"}, {0x687720ACu, 0x3B61DC91u, u"BORN: ", u"ORIGEM: "},
+   {0x6C772767u, 0x5779E00Au, u"BORN", u"ORIGEM"},
+ };
+ static constexpr Label career[] = {{0x6E772A59u, 0x062258D1u, u"BORN", u"ORIGEM"}};
+ const auto apply = [&groups](const auto& entries) {
+  for (const auto& [id, key, previous, value] : entries) {
+   const auto group = std::find_if(groups.begin(), groups.end(), [id = id](const Group& g) { return g.id == id; });
+   if (group == groups.end()) continue;
+   for (auto& text : group->strings)
+    if (text.id == key && text.bytes == Utf16(previous)) text.bytes = Utf16(value);
+  }
+ };
+ if (file == "generic.ytx") apply(labels);
+ if (file == "career.ytx") apply(career);
+}
+// PRIDE fight card, ring rules, round panel and result. The stock Portuguese table left this whole block in English.
+inline void LocalizePortuguesePride(std::vector<Group>& groups) {
+ struct Label { uint32_t key; const char16_t* text; };
+ static constexpr Label labels[] = {
+   {0x305F8C8C, u"IDADE:"}, {0x305F8C8B, u"ALTURA:"}, {0x305F8C89, u"PESO:"}, {0x305F8C87, u"PAÍS:"},
+   {0x305F8C86, u"CARTEL PRIDE:"}, {0x3D61DFFD, u"CARTEL MMA:"}, {0x3D61DFFC, u"CARTEL RANQUEADO:"},
+   {0x3D61DFFF, u"KO:"}, {0x3D61DFFE, u"FINALIZAÇÃO:"}, {0x3D61DFF9, u"TKO:"},
+   // "RULES" "OF" / "THE" "RING": the two middle words are small and stacked, so they stay blank.
+   {0x3D61DFF8, u"REGRAS"}, {0x3D61DFFA, u" "}, {0x3D61DFF5, u" "}, {0x3D61DFFB, u"OFICIAIS"},
+   {0x3D61DFF4, u"1º round: 10 min / 2º e 3º rounds: 5 min"},
+   {0x3C61DE0A, u"VITÓRIA POR FINALIZAÇÃO, KO, TKO OU DECISÃO"},
+   {0x3C61DE0B, u"Ataques aos olhos, à coluna e à virilha são proibidos"},
+   {0x3C61DE0F, u"Falta:"},  // "Last" + minutes + "min"
+   {0x3C61DE0D, u"VENCEDOR"}, {0x3C61DE02, u"POR"},
+   {0x3B61DC93, u"FINALIZAÇÃO"}, {0x3B61DC92, u"DECISÃO"}, {0x905FBB3C, u"Novo recorde"},
+ };
+ const auto apply = [&groups](uint32_t id, const auto& entries) {
+  const auto group = std::find_if(groups.begin(), groups.end(), [id](const Group& value) { return value.id == id; });
+  if (group == groups.end()) return;
+  for (const auto& [key, text] : entries) {
+   const auto value = std::find_if(group->strings.begin(), group->strings.end(),
+                                   [key = key](const Text& entry) { return entry.id == key; });
+   if (value != group->strings.end()) value->bytes = Utf16(text);
+  }
+ };
+ apply(0x687720ACu, labels);
+ LocalizePortuguesePrideReferee(groups);
+}
+inline bool HasPortugueseExhibitionLabels(std::string_view file) {
+ return file == "generic.ytx" || file == "exhibition.ytx";
+}
+inline void LocalizePortugueseExhibitionLabels(std::vector<Group>& groups, std::string_view file) {
+ if (!HasPortugueseExhibitionLabels(file)) return;
+ constexpr const char16_t* help =
+     u"Use o direcional para escolher um canto. O jogo controla o canto vazio.";
+ struct Label { uint32_t group, key; const char16_t* value; };
+ const Label exhibition[] = {
+   {0x5D770F19, 0x1319B405, help},
+   {0x6C772776, 0x12AB7F8C, u"SELECIONE O CANTO"},
+   {0x6C772776, 0x12AB7F8D, u"CANTO VERMELHO"},
+   {0x6C772776, 0x12AB7F8A, u"CANTO AZUL"},
+ };
+ const Label generic[] = {
+   {0x5D770F19, 0x5838E4EE, help},
+   {0x050C5D78, 0xAF40DABD, u"SELECIONE O CANTO"},
+   {0x050C5D78, 0xAF40DABF, u"CANTO VERMELHO"},
+   {0x050C5D78, 0xAF40DABC, u"CANTO AZUL"},
+ };
+ for (const auto& [group, key, value] : file == "exhibition.ytx" ? exhibition : generic) {
+  auto g = std::find_if(groups.begin(), groups.end(), [group](const Group& item) { return item.id == group; });
+  if (g == groups.end()) continue;
+  auto t = std::find_if(g->strings.begin(), g->strings.end(), [key](const Text& item) { return item.id == key; });
+  if (t != g->strings.end()) t->bytes = Utf16(value);
+ }
+}
+
+// These stock PT tables contain weight-class names and have no other overrides.
+inline constexpr const char* PortugueseWeightClassTables[] = {
+ "caf.ytx", "event.ytx", "on_camp.ytx", "practice.ytx", "system.ytx", "tournament.ytx",
+};
+
+inline bool IsPortugueseWeightClassTable(std::string_view file) {
+ for (const auto* name : PortugueseWeightClassTables)
+  if (file == name) return true;
+ return file == "exhibition.ytx" || file == "on_comm.ytx" || file == "on_exhi.ytx";
+}
+
+inline void LocalizePortugueseWeightClasses(std::vector<Group>& groups) {
+ constexpr std::u16string_view labels[] = {
+  u"peso-mosca", u"peso-galo", u"peso-pena", u"peso-leve", u"peso-meio-médio",
+  u"peso-médio", u"peso-meio-pesado", u"peso-pesado",
+ };
+ const auto fold = [](char16_t c) -> char16_t {
+  if (c == u'É' || c == u'é') return u'e';
+  if (c >= u'A' && c <= u'Z') return c + (u'a' - u'A');
+  return c;
+ };
+ const auto is_word = [&](char16_t c) {
+  return (fold(c) >= u'a' && fold(c) <= u'z') ||
+         (c >= u'0' && c <= u'9') || (c >= 0x00C0 && c <= 0x02AF);
+ };
+ for (auto& group : groups) for (auto& entry : group.strings) {
+  auto& bytes = entry.bytes;
+  const auto read = [&](size_t offset) -> char16_t {
+   return uint16_t(uint8_t(bytes[offset])) << 8 | uint8_t(bytes[offset + 1]);
+  };
+  for (size_t offset = 0; offset + 10 <= bytes.size(); offset += 2) {
+   if ((offset >= 2 && is_word(read(offset - 2))) ||
+       fold(read(offset)) != u'p' || fold(read(offset + 2)) != u'e' ||
+       fold(read(offset + 4)) != u's' || fold(read(offset + 6)) != u'o') continue;
+   for (const auto name : labels) {
+    const size_t end = offset + name.size() * 2;
+    if (end > bytes.size() || (end < bytes.size() && is_word(read(end)))) continue;
+    size_t index = 4;
+    for (; index < name.size(); ++index) {
+     const auto c = fold(read(offset + index * 2));
+     if (name[index] == u'-' ? c != u' ' && c != u'-' : c != fold(name[index])) break;
+    }
+    if (index != name.size()) continue;
+    // Keep the capitalization of each source character and edit only hyphens and acute accents.
+    for (index = 4; index < name.size(); ++index) {
+     if (name[index] != u'-' && name[index] != u'é') continue;
+     const size_t pos = offset + index * 2;
+     const auto previous = read(pos);
+     const char16_t corrected = name[index] == u'-' ? u'-' :
+         previous == u'E' || previous == u'É' ? u'É' : u'é';
+     bytes[pos] = char(corrected >> 8);
+     bytes[pos + 1] = char(corrected & 255);
+    }
+    offset = end - 2;
+    break;
+   }
+  }
+ }
+}
+
 inline constexpr const char* PortugueseSupplementalAwardTables[] = {
  "defense.ytx", "guide.ytx", "shop.ytx", "ultimate.ytx",
 };
@@ -204,6 +367,9 @@ inline std::string MergeNames(const std::string& english,const std::string& tran
    put(0x687720AC,0x305F8C89,Utf16(u"PESO:"));
    ApplyPortugueseAwards(target,"generic.ytx");
    LocalizePortuguesePauseMenu(target);
+   LocalizePortuguesePride(target);
+   LocalizePortugueseExhibitionLabels(target,"generic.ytx");
+   LocalizePortugueseWeightClasses(target);
   }
   put(0x69772238,0x00E3286E,Utf16(skip[i]));put(0x69772238,0x208BC8C7,Utf16(attire[i]));put(0x69772238,0x1A57EA5E,Utf16(id[i]));put(0x69772238,0x5AC63877,Utf16(invite[i]));put(0x5A770ADD,0xF17E0001,Utf16(fly[i]));
  }
@@ -221,17 +387,36 @@ inline std::string Utf8ToUtf16Be(const char* s){std::string out;const auto* u=re
  while(*u){uint32_t c=*u++;if(c>=0xF0){c=(c&7)<<18|(u[0]&63)<<12|(u[1]&63)<<6|(u[2]&63);u+=3;}else if(c>=0xE0){c=(c&15)<<12|(u[0]&63)<<6|(u[1]&63);u+=2;}else if(c>=0xC0){c=(c&31)<<6|(u[0]&63);u+=1;}
   auto put=[&](uint32_t v){out+=char(v>>8);out+=char(v&255);};if(c>=0x10000){c-=0x10000;put(0xD800|(c>>10));put(0xDC00|(c&0x3FF));}else put(c);}
  return out;}
+// Corrected Portuguese game texts (ufc_pt_texts.h), written over the stock table before every other label.
+inline void ApplyPortugueseTexts(std::vector<ytx::Group>& groups,std::string_view file){
+ for(const auto& table:pt_texts::kTables){
+  if(file!=table.file)continue;
+  std::unordered_map<uint64_t,const char*> texts;
+  for(unsigned i=0;i<table.count;++i){
+   const auto& entry=table.entries[i];
+   texts.emplace(uint64_t(entry.group)<<32|entry.key,pt_texts::kTexts[entry.text]);
+  }
+  for(auto& group:groups)for(auto& text:group.strings){
+   const auto found=texts.find(uint64_t(group.id)<<32|text.id);
+   if(found!=texts.end())text.bytes=Utf8ToUtf16Be(found->second);
+  }
+ }
+}
+inline std::string PortugueseTextsFingerprint(){return std::string("portuguese-texts=")+pt_texts::kVersion+"\n";}
 inline fs::path PrepareRebornLanguageTable(const fs::path& game,int language,const std::string& file){
  auto code=LanguageCodes[language];auto english=game/"DAT/ytx/EN"/file,translated=game/"DAT/ytx"/code/file;
  auto output=Storage(game)/"localization"/code/("reborn-"+file);
- auto fingerprints=Hash(english)+"\n"+Hash(translated)+"\nreborn-language=9\n";auto metadata=output;metadata+=".sources";
- if(file=="generic.ytx"&&language==1)fingerprints+="portuguese-pause-menu=1\n";
+ auto fingerprints=Hash(english)+"\n"+Hash(translated)+"\nreborn-language=12\n";auto metadata=output;metadata+=".sources";
+ if(file=="generic.ytx"&&language==1)fingerprints+="portuguese-pause-menu=4\nportuguese-skip-song=1\n";
+ if(language==1)fingerprints+="portuguese-weight-classes=2\n"+PortugueseTextsFingerprint();
+ if(language==1&&ytx::HasPortugueseExhibitionLabels(file))fingerprints+="portuguese-exhibition=1\n";
  if(language==1&&(file=="generic.ytx"||file=="career.ytx"))fingerprints+="portuguese-awards=5\n";
  const bool exhibition_arenas=file=="exhibition.ytx"&&language==1;
  const auto arena_names=game/"DAT/ytx/EN/generic.ytx";
  if(exhibition_arenas)fingerprints+="reborn-exhibition-arenas=1\n"+Hash(arena_names)+"\n";
  if(fs::is_regular_file(output)&&ReadText(metadata)==fingerprints)return output;
  auto en=ytx::Parse(ReadText(english));auto target=ytx::Parse(ReadText(translated));
+ if(language==1)ApplyPortugueseTexts(target,file);
  if(file=="generic.ytx")ytx::CopyRosterNames(en,target);
  auto find=[](std::vector<ytx::Group>& groups,uint32_t id){return std::find_if(groups.begin(),groups.end(),[&](const ytx::Group& g){return g.id==id;});};
  unsigned copied=0,translated_n=0;
@@ -252,8 +437,8 @@ inline fs::path PrepareRebornLanguageTable(const fs::path& game,int language,con
   auto t=std::find_if(g->strings.begin(),g->strings.end(),[&](const ytx::Text& v){return v.id==o.key;});
   if(t==g->strings.end())g->strings.push_back({o.key,bytes});else t->bytes=bytes;
  }
- if(language==1)ytx::ApplyPortugueseAwards(target,file);
- if(file=="generic.ytx"&&language==1)ytx::LocalizePortuguesePauseMenu(target);
+ if(language==1){ytx::ApplyPortugueseAwards(target,file);ytx::LocalizePortugueseExhibitionLabels(target,file);ytx::LocalizePortugueseWeightClasses(target);}
+ if(file=="generic.ytx"&&language==1){ytx::LocalizePortuguesePauseMenu(target);ytx::LocalizePortuguesePride(target);}
  if(exhibition_arenas){
   // The arena selector uses exhibition.ytx. Reborn replaced the arenas and
   // updated their names in the English generic table, using different keys.
@@ -279,16 +464,35 @@ inline fs::path PrepareRebornLanguageTable(const fs::path& game,int language,con
  auto result=ytx::Serialize(target);if(ytx::Parse(result)!=target)throw std::runtime_error("Falha ao verificar os textos do Reborn.");
  AtomicText(output,result);AtomicText(metadata,fingerprints);return output;
 }
+// 1.13: Reborn keeps the console language English to pick its roster records, and the pre-fight presentation
+// reads the UFC referee label and the generic PRIDE referee name from that English table.
+// These two entries are localized only in Reborn's Portuguese session.
+inline fs::path PrepareRebornEnglishReferee(const fs::path& game,const fs::path& english,const std::string& file="generic.ytx"){
+ auto output=Storage(game)/"localization"/"PT"/("reborn-en-"+file);
+ auto fingerprints=Hash(english)+"\nportuguese-referee=2\nportuguese-presentation=1\n";
+ auto metadata=output;metadata+=".sources";
+ if(fs::is_regular_file(output)&&ReadText(metadata)==fingerprints)return output;
+ auto groups=ytx::Parse(ReadText(english));
+ if(file=="generic.ytx"){
+  ytx::LocalizePortuguesePrideReferee(groups);
+  ytx::LocalizePortugueseUfcRefereeLabel(groups);
+ }
+ ytx::LocalizePortugueseEnglishPresentation(groups,file);
+ auto result=ytx::Serialize(groups);if(ytx::Parse(result)!=groups)throw std::runtime_error("Falha ao verificar o nome do árbitro.");
+ AtomicText(output,result);AtomicText(metadata,fingerprints);return output;
+}
 // Preserve the native Portuguese tables and mount a corrected copy.
 inline fs::path PreparePortugueseLabels(const fs::path& game,const std::string& file,
-                                        const fs::path& translated){
+                                        const fs::path& translated,bool corrected_texts=true){
  auto output=Storage(game)/"localization"/"PT"/("original-"+file);
- auto fingerprints=Hash(translated)+"\noriginal-portuguese-labels=4\n";
- fingerprints+="portuguese-awards=5\n";
- if(file=="generic.ytx")fingerprints+="portuguese-pause-menu=1\n";
+ auto fingerprints=Hash(translated)+"\noriginal-portuguese-labels=6\n";
+ fingerprints+="portuguese-awards=5\n"+(corrected_texts?PortugueseTextsFingerprint():std::string());
+ if(file=="generic.ytx")fingerprints+="portuguese-pause-menu=4\n";
+ if(ytx::HasPortugueseExhibitionLabels(file))fingerprints+="portuguese-exhibition=1\n";
  auto metadata=output;metadata+=".sources";
  if(fs::is_regular_file(output)&&ReadText(metadata)==fingerprints)return output;
  auto groups=ytx::Parse(ReadText(translated));
+ if(corrected_texts)ApplyPortugueseTexts(groups,file);  // the Original keeps its own translation
  struct Label {uint32_t group,key; const char16_t* text;};
  constexpr Label labels[]={
    {0x687720AC,0x335F914E,u"PESO"},
@@ -304,12 +508,16 @@ inline fs::path PreparePortugueseLabels(const fs::path& game,const std::string& 
   t->bytes=ytx::Utf16(text);
  }
  ytx::ApplyPortugueseAwards(groups,file);
- if(file=="generic.ytx")ytx::LocalizePortuguesePauseMenu(groups);
+ ytx::LocalizePortugueseExhibitionLabels(groups,file);
+ ytx::LocalizePortugueseWeightClasses(groups);
+ if(file=="generic.ytx"){ytx::LocalizePortuguesePauseMenu(groups);ytx::LocalizePortuguesePride(groups);}
  auto result=ytx::Serialize(groups);if(ytx::Parse(result)!=groups)throw std::runtime_error("Falha ao verificar os rótulos PT-BR.");
  AtomicText(output,result);AtomicText(metadata,fingerprints);return output;
 }
 inline fs::path PrepareLocalizedNames(const fs::path& game,int language){if(language<=0||language>=6)return {};auto code=LanguageCodes[language];auto english=game/"DAT/ytx/EN/generic.ytx",translated=game/"DAT/ytx"/code/"generic.ytx";auto output=Storage(game)/"localization"/code/"generic.ytx";
- auto fingerprints=Hash(english)+"\n"+Hash(translated)+"\nformat=9\n";if(language==1)fingerprints+="portuguese-pause-menu=1\nportuguese-awards=5\n";auto metadata=output;metadata+=".sources";if(fs::is_regular_file(output)&&ReadText(metadata)==fingerprints)return output;
- auto result=ytx::MergeNames(ReadText(english),ReadText(translated),language);AtomicText(output,result);AtomicText(metadata,fingerprints);return output;
+ auto fingerprints=Hash(english)+"\n"+Hash(translated)+"\nformat=13\n";if(language==1)fingerprints+="portuguese-pause-menu=4\nportuguese-awards=5\nportuguese-exhibition=1\n"+PortugueseTextsFingerprint();auto metadata=output;metadata+=".sources";if(fs::is_regular_file(output)&&ReadText(metadata)==fingerprints)return output;
+ auto source=ReadText(translated);
+ if(language==1){auto groups=ytx::Parse(source);ApplyPortugueseTexts(groups,"generic.ytx");source=ytx::Serialize(groups);}
+ auto result=ytx::MergeNames(ReadText(english),source,language);AtomicText(output,result);AtomicText(metadata,fingerprints);return output;
 }
 }

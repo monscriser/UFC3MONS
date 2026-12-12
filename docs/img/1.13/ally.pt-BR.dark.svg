@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="638" viewBox="0 0 760 638" role="img" aria-labelledby="title desc"><title id="title">ROG Ally: 60 FPS de 540p a 1440p</title><desc id="desc">ROG Ally (Z1 Extreme), CachyOS + RADV, 20 W · lutas de 90 s, trava de 60 FPS, Vulkan Native salvo indicação</desc><style>.t{fill:#efefef;font:600 17px -apple-system,Segoe UI,Helvetica,Arial,sans-serif}.s{fill:#9c9c9c;font:12px -apple-system,Segoe UI,Helvetica,Arial,sans-serif}.p{fill:#efefef;font:600 13px -apple-system,Segoe UI,Helvetica,Arial,sans-serif}.l{fill:#efefef;font:13px -apple-system,Segoe UI,Helvetica,Arial,sans-serif}.v{fill:#efefef;font:600 12px -apple-system,Segoe UI,Helvetica,Arial,sans-serif}.g{stroke:#383838;stroke-width:1}.old{fill:#7a7a7a}.legacy{fill:#338ced}.native{fill:#e76624}.ally{fill:#338ced}.mx{fill:#338ced}.fg{fill:#e76624}</style>
+<text class="t" x="0" y="22">ROG Ally: 60 FPS de 540p a 1440p</text>
+<text class="s" x="0" y="42">ROG Ally (Z1 Extreme), CachyOS + RADV, 20 W · lutas de 90 s, trava de 60 FPS, Vulkan Native salvo indicação</text>
+<text class="p" x="0" y="82">FPS médio por resolução interna <tspan class="s">· maior é melhor</tspan></text>
+<line class="g" x1="190" y1="90" x2="190" y2="234"/>
+<text class="l" x="180" y="109" text-anchor="end">540p</text>
+<path class="ally" d="M190,94 h416.0 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-416.0 z"/>
+<text class="v" x="616.0" y="109">59,8 FPS</text>
+<text class="l" x="180" y="137" text-anchor="end">720p</text>
+<path class="ally" d="M190,122 h416.0 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-416.0 z"/>
+<text class="v" x="616.0" y="137">59,8 FPS</text>
+<text class="l" x="180" y="165" text-anchor="end">1080p</text>
+<path class="ally" d="M190,150 h416.0 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-416.0 z"/>
+<text class="v" x="616.0" y="165">59,8 FPS</text>
+<text class="l" x="180" y="193" text-anchor="end">1440p</text>
+<path class="ally" d="M190,178 h416.0 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-416.0 z"/>
+<text class="v" x="616.0" y="193">59,8 FPS</text>
+<text class="l" x="180" y="221" text-anchor="end">2160p</text>
+<path class="ally" d="M190,206 h346.5 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-346.5 z"/>
+<text class="v" x="546.5" y="221">49,9 FPS</text>
+<text class="p" x="0" y="268">Energia (APU) <tspan class="s">· menor é melhor</tspan></text>
+<line class="g" x1="190" y1="276" x2="190" y2="420"/>
+<text class="l" x="180" y="295" text-anchor="end">540p</text>
+<path class="ally" d="M190,280 h226.1 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-226.1 z"/>
+<text class="v" x="426.1" y="295">10,9 W</text>
+<text class="l" x="180" y="323" text-anchor="end">720p</text>
+<path class="ally" d="M190,308 h245.0 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-245.0 z"/>
+<text class="v" x="445.0" y="323">11,8 W</text>
+<text class="l" x="180" y="351" text-anchor="end">1080p</text>
+<path class="ally" d="M190,336 h283.0 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-283.0 z"/>
+<text class="v" x="483.0" y="351">13,6 W</text>
+<text class="l" x="180" y="379" text-anchor="end">1440p</text>
+<path class="ally" d="M190,364 h352.7 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-352.7 z"/>
+<text class="v" x="552.7" y="379">16,9 W</text>
+<text class="l" x="180" y="407" text-anchor="end">2160p</text>
+<path class="ally" d="M190,392 h416.0 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-416.0 z"/>
+<text class="v" x="616.0" y="407">19,9 W  (limite)</text>
+<text class="p" x="0" y="454">Luta 1080p por TDP <tspan class="s">· maior é melhor</tspan></text>
+<line class="g" x1="190" y1="462" x2="190" y2="578"/>
+<text class="l" x="180" y="481" text-anchor="end">15 W</text>
+<path class="ally" d="M190,466 h415.3 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-415.3 z"/>
+<text class="v" x="615.3" y="481">59,8 FPS</text>
+<text class="l" x="180" y="509" text-anchor="end">12 W</text>
+<path class="ally" d="M190,494 h415.3 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-415.3 z"/>
+<text class="v" x="615.3" y="509">59,8 FPS</text>
+<text class="l" x="180" y="537" text-anchor="end">10 W</text>
+<path class="ally" d="M190,522 h352.9 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-352.9 z"/>
+<text class="v" x="552.9" y="537">50,9 FPS</text>
+<text class="l" x="180" y="565" text-anchor="end">10 W + FSR 1</text>
+<path class="fg" d="M190,550 h416.0 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-416.0 z"/>
+<text class="v" x="616.0" y="565">59,9 FPS</text>
+</svg>

@@ -26,6 +26,12 @@
 REXCVAR_DEFINE_BOOL(ufc_reborn_caf_page, true, "UFC",
                     "Reborn: include the created fighters page in the SELECT FIGHTER page cycle");
 
+namespace {
+bool g_dlc_roster_mounted = false;
+}
+
+void SetUfcRebornDlcPage(bool mounted) { g_dlc_roster_mounted = mounted; }
+
 extern "C" void __imp__sub_829A9620(PPCContext& ctx, uint8_t* base);
 extern "C" void __imp__sub_829A8EE8(PPCContext& ctx, uint8_t* base);
 extern "C" void __imp__sub_82EF5488(PPCContext& ctx, uint8_t* base);
@@ -42,13 +48,13 @@ bool GuestPointer(uint32_t a) { return a >= 0x40000000u && a < 0xFFFF0000u; }
 // Calls a guest function by address (virtual methods), like a bctrl in recompiled code.
 void CallGuest(PPCContext& ctx, uint8_t* base, uint32_t target) { REX_CALL_INDIRECT_FUNC(target); }
 
-// Fighters on the created fighters page (sub_82EF5488(list, page), as the step itself asks).
-uint32_t CafCount(PPCContext& ctx, uint8_t* base) {
+// Read the same per-page fighter count as the selector.
+uint32_t PageCount(PPCContext& ctx, uint8_t* base, uint32_t page) {
   const uint32_t holder = ctx.r18.u32;
   if (!GuestPointer(holder) || !GuestPointer(REX_LOAD_U32(holder))) return 0;
   PPCContext call = ctx;
   call.r3.u64 = REX_LOAD_U32(holder);
-  call.r4.u64 = kCaf;
+  call.r4.u64 = page;
   __imp__sub_82EF5488(call, base);
   return call.r3.u32;
 }
@@ -63,13 +69,25 @@ REX_HOOK_RAW(sub_829A9620) {
   const uint32_t side = ctx.r22.u32 ? 1 : 0;
   const uint32_t mask = ctx.r21.u32;
   const uint32_t last = g_page[side];
-  if (REXCVAR_GET(ufc_reborn_caf_page) && GuestPointer(side_obj) && (mask & (2u | 8u)) && last != kUnknown) {
+  const bool restore_caf = REXCVAR_GET(ufc_reborn_caf_page);
+  if ((restore_caf || g_dlc_roster_mounted) && GuestPointer(side_obj) && (mask & (2u | 8u)) && last != kUnknown) {
     const bool up = (mask & 8u) == 0;
     uint32_t start = kUnknown;
-    if (up && last == kRandom && CafCount(ctx, base) > 0) start = kPride;   // 4 -> 2
-    else if (up && last == kCaf) start = kRandom;                           // 2 -> 0
-    else if (!up && last == kRandom && CafCount(ctx, base) > 0) start = kDlc;  // 4 -> 2
-    else if (!up && last == kCaf) start = kCaf;                                // 2 -> 1
+    if (restore_caf) {
+      if (up && last == kRandom && PageCount(ctx, base, kCaf) > 0) start = kPride;
+      else if (up && last == kCaf) start = kRandom;
+      else if (!up && last == kRandom && PageCount(ctx, base, kCaf) > 0) start = kDlc;
+      else if (!up && last == kCaf) start = kCaf;
+    }
+    if (g_dlc_roster_mounted) {
+      // Keep the existing Random -> CAF transition, which rebuilds the portrait grid.
+      // Visit the DLC page next, or immediately after Random when CAF is empty.
+      if (((last == kRandom && start == kUnknown) || last == kCaf) && PageCount(ctx, base, kDlc) > 0) {
+        start = up ? kCaf : kRandom;
+      } else if (last == kDlc) {
+        start = up ? kRandom : kCaf;
+      }
+    }
     if (start != kUnknown) {
       REX_STORE_U32(side_obj + kPage, start);
       ctx.r11.u64 = last;  // old page for the refresh test (r24)

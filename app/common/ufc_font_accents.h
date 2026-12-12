@@ -6,6 +6,10 @@
 // (bancada/fonte-acentos, ufc_font_accents_data.h) draws each accent taken from the font's own lowercase vowels over
 // the uppercase glyph, slightly shortened to fit the 40 px cell. Only the glyph channel (0xF000) changes.
 #include "ufc_font_accents_data.h"
+#include "ufc_pt_font_data.h"
+#include "ufc_pt_txtfnt_data.h"
+#include "ufc_pt_txtfnt_width.h"
+#include "ufc_display_units.h"
 #include "ufc_library.h"
 #include <rex/cvar.h>
 #include <rex/runtime.h>
@@ -14,27 +18,134 @@
 #include <rex/logging.h>
 #include <fstream>
 #include <iterator>
+#include <string_view>
 
-REXCVAR_DEFINE_BOOL(ufc_reborn_font_accents, true, "UFC", "Reborn: draw the accents missing from the menu font's uppercase letters");
+REXCVAR_DEFINE_BOOL(ufc_reborn_font_accents, true, "UFC", "Reborn: mount the corrected text atlas for the selected language");
+// 1.13 (ROG Ally): the Portuguese font in every menu. The executable loads TxtFnt00..04.xpr (the Original's fonts) and
+// IndustryMenu.xpr (Reborn's, here with the Portuguese glyphs); Reborn's menus write with IndustryMenu, but the
+// screens it left as they were (Career > My Fighter, the fight's pause menu, the CAF editor's help line) still write
+// with TxtFnt00..03, so the text changed font on entering them. Those four get the same typeface drawn at their own
+// sizes (35, 33, 31 and 25 px, rebuild_pt_txtfnt.py). Pointing them at the 40 px IndustryMenu, as rc3 did, made that
+// text up to 60% larger. TxtFnt04 stays: it holds the help bars' button icons (ufc_button_fonts.h).
+REXCVAR_DEFINE_BOOL(ufc_reborn_font_everywhere, true, "UFC", "Reborn PT-BR: the Portuguese menu font also in the screens that use the Original's fonts");
 
-inline void MountUfcFontAccents(rex::Runtime* runtime, const std::filesystem::path& game) {
+// The generated data contains only new glyph coverage, never the game's texture bytes.
+inline void ApplyUfcPtFontMasks(std::string& bytes) {
+  using namespace ufc_pt_font_data;
+  for (const auto& cell : cells) {
+    uint32_t pixel = 0;
+    for (uint32_t i = cell.offset; i < cell.offset + cell.length; ++i) {
+      const auto run = masks[i];
+      for (uint32_t n = 0; n <= (run & 0x0Fu); ++n, ++pixel) {
+        const auto x = cell.x + pixel % cell.width;
+        const auto y = cell.y + pixel / cell.width;
+        const auto offset = texture_offset + 2 * (y * texture_width + x);
+        // A4R4G4B4 in these atlases repeats the same coverage in every channel.
+        const char coverage = char((run & 0xF0) | (run >> 4));
+        bytes[offset] = coverage;
+        bytes[offset + 1] = coverage;
+      }
+    }
+  }
+}
+
+// TxtFnt00..03 in the Portuguese typeface: glyph coverage in each glyph's own channel, then the glyph records.
+inline void ApplyUfcPtTxtFont(const ufc_pt_txtfnt_data::Font& font, std::string& bytes) {
+  for (uint32_t c = 0; c < font.cell_count; ++c) {
+    const auto& cell = font.cells[c];
+    const uint16_t keep = uint16_t(~(0xFu << cell.shift));
+    uint32_t pixel = 0;
+    for (uint32_t i = cell.offset; i < cell.offset + cell.length; ++i) {
+      const auto run = font.masks[i];
+      for (uint32_t n = 0; n <= (run & 0x0Fu); ++n, ++pixel) {
+        const auto x = cell.x + pixel % cell.width;
+        const auto y = cell.y + pixel / cell.width;
+        const auto offset = font.texture_offset + 2 * (y * font.texture_width + x);
+        uint16_t value = uint16_t((uint8_t(bytes[offset]) << 8) | uint8_t(bytes[offset + 1]));
+        value = uint16_t((value & keep) | (uint16_t(run >> 4) << cell.shift));
+        bytes[offset] = char(value >> 8);
+        bytes[offset + 1] = char(value & 0xFF);
+      }
+    }
+  }
+  const auto put16 = [&](uint32_t offset, uint16_t value) {
+    bytes[offset] = char(value >> 8);
+    bytes[offset + 1] = char(value & 0xFF);
+  };
+  for (uint32_t r = 0; r < font.record_count; ++r) {
+    const auto& record = font.records[r];
+    put16(record.offset + 0, record.u0);  // a lowercase letter may point at its capital's cell
+    put16(record.offset + 2, record.v0);
+    put16(record.offset + 4, record.u1);
+    put16(record.offset + 6, record.v1);
+    put16(record.offset + 8, uint16_t(record.left));
+    put16(record.offset + 10, uint16_t(record.width));
+    put16(record.offset + 12, uint16_t(record.advance));
+    put16(record.offset + 14, record.mask);
+  }
+}
+
+inline void MountUfcPtTxtFonts(rex::Runtime* runtime, const std::filesystem::path& game) {
+  for (const auto& font : ufc_pt_txtfnt_data::fonts) {
+    try {
+      const auto source = game / "DAT/fonts" / font.name;
+      if (!std::filesystem::is_regular_file(source) || ufc::Hash(source) != font.source) {
+        REXLOG_WARN("[ufc-pt-font] font={} applied=false reason=unrecognized_source preserving=true", font.name);
+        continue;
+      }
+      const auto target = ufc::Storage(game) / "compatibility/font-pt-v2" / (std::string(font.target) + ".xpr");
+      if (!std::filesystem::exists(target)) {
+        std::ifstream in(source, std::ios::binary);
+        std::string bytes((std::istreambuf_iterator<char>(in)), {});
+        if (bytes.size() != font.file_size) { REXLOG_WARN("[ufc-pt-font] font={} applied=false reason=size", font.name); continue; }
+        ApplyUfcPtTxtFont(font, bytes);
+        ufc::AtomicText(target, bytes);
+      }
+      if (!std::filesystem::is_regular_file(target) || ufc::Hash(target) != font.target) {
+        REXLOG_ERROR("[ufc-pt-font] font={} applied=false reason=signature_mismatch preserving=true", font.name);
+        continue;
+      }
+      auto* entry = dynamic_cast<rex::filesystem::HostPathEntry*>(
+          runtime->file_system()->ResolvePath(std::string("game:\\DAT\\fonts\\") + font.name));
+      const bool ok = entry && entry->OverrideReadOnlyFile(target);
+      if (ok) {
+        std::ifstream original(source, std::ios::binary), redrawn(target, std::ios::binary);
+        ufc_pt_txtfnt_width::Remember(std::string((std::istreambuf_iterator<char>(original)), {}),
+                                      std::string((std::istreambuf_iterator<char>(redrawn)), {}));
+      }
+      REXLOG_INFO("[ufc-pt-font] font={} applied={} glyphs={}", font.name, ok, font.cell_count);
+    } catch (const std::exception& e) {
+      REXLOG_ERROR("[ufc-pt-font] font={} applied=false reason=exception error={}", font.name, e.what());
+    }
+  }
+}
+
+inline void MountUfcFontAccents(rex::Runtime* runtime, const std::filesystem::path& game, bool portuguese) {
   if (!REXCVAR_GET(ufc_reborn_font_accents)) { REXLOG_INFO("[ufc-font-accents] enabled=false"); return; }
   struct Font { const char* name; const char* source; const char* target; };
-  const Font fonts[] = {{"IndustryMenu.xpr", ufc_font_accents::IndustrySource, ufc_font_accents::IndustryTarget},
+  const Font pt_fonts[] = {
+      {"IndustryMenu.xpr", ufc_pt_font_data::IndustryMenu_source, ufc_pt_font_data::IndustryMenu_target},
+      {"BroadcastDIN.xpr", ufc_pt_font_data::BroadcastDIN_source, ufc_pt_font_data::BroadcastDIN_target}};
+  const Font legacy_fonts[] = {{"IndustryMenu.xpr", ufc_font_accents::IndustrySource, ufc_font_accents::IndustryTarget},
                         {"BroadcastDIN.xpr", ufc_font_accents::BroadcastSource, ufc_font_accents::BroadcastTarget}};
-  for (const auto& f : fonts) {
+  for (const auto& f : portuguese ? pt_fonts : legacy_fonts) {
     try {
       const auto source = game / "DAT/fonts" / f.name;
       if (!std::filesystem::is_regular_file(source) || ufc::Hash(source) != f.source) {
         REXLOG_WARN("[ufc-font-accents] font={} applied=false reason=unrecognized_source preserving=true", f.name);
         continue;
       }
-      const auto target = ufc::Storage(game) / "compatibility/font-accents-v1" / (std::string(f.target) + ".xpr");
+      const auto target = ufc::Storage(game) / (portuguese ? "compatibility/font-pt-v2" : "compatibility/font-accents-v1") / (std::string(f.target) + ".xpr");
       if (!std::filesystem::exists(target)) {
         std::ifstream in(source, std::ios::binary);
         std::string bytes((std::istreambuf_iterator<char>(in)), {});
-        if (bytes.size() != ufc_font_accents::FileSize) { REXLOG_WARN("[ufc-font-accents] font={} applied=false reason=size", f.name); continue; }
-        for (const auto& r : ufc_font_accents::Runs) bytes.replace(r.offset, r.size, reinterpret_cast<const char*>(r.data), r.size);
+        if (bytes.size() != (portuguese ? ufc_pt_font_data::file_size : ufc_font_accents::FileSize)) { REXLOG_WARN("[ufc-font-accents] font={} applied=false reason=size", f.name); continue; }
+        if (portuguese) {
+          ApplyUfcPtFontMasks(bytes);
+        } else {
+          for (const auto& r : ufc_font_accents::Runs)
+            bytes.replace(r.offset, r.size, reinterpret_cast<const char*>(r.data), r.size);
+        }
         ufc::AtomicText(target, bytes);
       }
       if (!std::filesystem::is_regular_file(target) || ufc::Hash(target) != f.target) {
@@ -44,7 +155,14 @@ inline void MountUfcFontAccents(rex::Runtime* runtime, const std::filesystem::pa
       auto* entry = dynamic_cast<rex::filesystem::HostPathEntry*>(
           runtime->file_system()->ResolvePath(std::string("game:\\DAT\\fonts\\") + f.name));
       const bool ok = entry && entry->OverrideReadOnlyFile(target);
-      REXLOG_INFO("[ufc-font-accents] font={} applied={} runs={}", f.name, ok, std::size(ufc_font_accents::Runs));
+      if (portuguese) {
+        ufc_display_units::small_m_mounted = ok;
+        REXLOG_INFO("[ufc-pt-font] font={} applied={} glyphs={}", f.name, ok, std::size(ufc_pt_font_data::cells));
+        if (ok && REXCVAR_GET(ufc_reborn_font_everywhere) && std::string_view(f.name) == "IndustryMenu.xpr")
+          MountUfcPtTxtFonts(runtime, game);
+      } else {
+        REXLOG_INFO("[ufc-font-accents] font={} applied={} runs={}", f.name, ok, std::size(ufc_font_accents::Runs));
+      }
     } catch (const std::exception& e) {
       REXLOG_ERROR("[ufc-font-accents] font={} applied=false reason=exception error={}", f.name, e.what());
     }

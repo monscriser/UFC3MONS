@@ -136,9 +136,16 @@ CLOSE_NEW = CLOSE_OLD + """
   // (blocking, with this GPU's driver) right before this call; stop here, before the title starts.
   // P14.10: last UI-thread point before the blocking pipeline creation; hide again (the SDK restores the window).
   void OnPreLaunchModule() override { UfcPrecompileHideWindow(); }
+  std::unique_ptr<rex::ui::AchievementNotificationDialog> CreateAchievementNotificationDialog() override {
+    if (!imgui_drawer() || !immediate_drawer() || !runtime()) return nullptr;
+    return std::make_unique<ufc::achievements::UnlockBanner>(imgui_drawer(), runtime());
+  }
   void OnPostLaunchModule(rex::system::XThread* thread) override {
     (void)thread;
-    if (!REXCVAR_GET(ufc_precompile_only)) return;
+    if (!REXCVAR_GET(ufc_precompile_only)) {
+      if (runtime()) ufc::achievements::CacheTitleCatalog(*runtime());
+      return;
+    }
     REXLOG_INFO("[ufc-precompile] done; closing before the game starts.");
     rex::FlushLogging();
 #ifdef _WIN32
@@ -169,7 +176,7 @@ QUIT_PATCHES = (
     ("    fps_overlay_ = CreateUfcFpsOverlay(drawer);",
      "    fps_overlay_ = CreateUfcFpsOverlay(drawer);\n"
      "    quit_panel_ = CreateUfcQuitPanel(drawer, window());\n"
-     "    rex::ui::RegisterBind(\"bind_ufc_quit\", \"F4\", \"Sair do jogo\", [] { UfcToggleQuitPanel(); });"),
+     "    rex::ui::RegisterBind(\"bind_ufc_quit\", \"F1\", \"Menu do jogo\", [] { UfcToggleQuitPanel(); });"),
     ("    fps_overlay_.reset();",
      "    rex::ui::UnregisterBind(\"bind_ufc_quit\");\n    quit_panel_.reset();\n    fps_overlay_.reset();"),
     ("  std::unique_ptr<rex::ui::ImGuiDialog> fps_overlay_;",
@@ -177,7 +184,7 @@ QUIT_PATCHES = (
 )
 REPO_QUIT_SOURCE = Path(__file__).resolve().parents[2] / "app/common/ufc_quit_panel.cpp"
 # Ally fixes: these units come from the repository app/common (not from the P14 tree).
-REPO_UNITS = {u: Path(__file__).resolve().parents[2] / f"app/common/{u}.cpp" for u in ("ufc_caf_fast_build", "ufc_quit_panel", "ufc_shm_unlink", "ufc_cutscene_60", "ufc_caf_thumb", "ufc_pgo_dump", "ufc_model_guard")}
+REPO_UNITS = {u: Path(__file__).resolve().parents[2] / f"app/common/{u}.cpp" for u in ("ufc_caf_fast_build", "ufc_quit_panel", "ufc_shm_unlink", "ufc_cutscene_60", "ufc_caf_thumb", "ufc_pgo_dump", "ufc_model_guard", "ufc_native_hooks", "ufc_rex_first_boot_save", "ufc_reborn_caf_page", "ufc_cpu_sampler", "ufc_select_confirm_diag", "ufc_reborn_select_gate", "ufc_reborn_plate", "ufc_reborn_footer_width", "ufc_wait_diag", "ufc_havok_lookup", "ufc_table_bake", "ufc_ticker_speed", "ufc_ui_flipbook", "ufc_menu_guard", "ufc_offline_achievements", "ufc_strength_diag", "ufc_reborn_shirt_fit")}
 
 # BETA 1.8 PGO: extra flags for every compile (UFC_EXTRA_CXXFLAGS) and link (UFC_EXTRA_LDFLAGS) this script runs.
 EXTRA_CXX = shlex.split(os.environ.get("UFC_EXTRA_CXXFLAGS", "")) if "shlex" in globals() else []
@@ -187,16 +194,18 @@ def run(args, cwd, log):
     reuse = os.environ.get("UFC_REPEAT_GUARD_DIAG_OBJECTS")
     if reuse and "-c" in args:
         target = Path(args[args.index("-o") + 1])
-        rebuild = {unit + target.suffix for unit in ("ufc_model_guard", "fps_overlay")}
+        rebuild = {unit + target.suffix for unit in ("ufc_model_guard", "fps_overlay", "ufc_caf_diagnostics", "ufc_native_hooks", "ufc_test_input", "ufc_rex_first_boot_save", "ufc_reborn_caf_page", "ufc_havok_lookup", "ufc_table_bake", "ufc_ticker_speed", "ufc_ui_flipbook", "ufc_menu_guard", "ufc_offline_achievements", "ufc_reborn_plate", "ufc_career_hud", "ufc_quit_panel")}
         if os.environ.get("UFC_REPEAT_GUARD_DIAG_MAIN") == "1":
             rebuild.add("main" + target.suffix)
         if os.environ.get("UFC_REPEAT_GUARD_DIAG_LANGUAGE") == "1":
             rebuild.add("ufc_language" + target.suffix)
         if os.environ.get("UFC_REPEAT_GUARD_DIAG_UI") == "1":
-            rebuild.add("ufc_launcher_ui" + target.suffix)
+            # main shares the launcher's Settings: an old object with another layout crashes at the start.
+            rebuild |= {"ufc_launcher_ui" + target.suffix, "main" + target.suffix}
         if os.environ.get("UFC_REPEAT_GUARD_DIAG_CUTSCENE") == "1":
             rebuild.add("ufc_cutscene_60" + target.suffix)
-        if target.name not in rebuild:
+        # 1.10: units new since the reused object set (e.g. ufc_native_hooks) are compiled, not copied.
+        if target.name not in rebuild and (Path(reuse) / target.name).exists():
             shutil.copyfile(Path(reuse) / target.name, target)
             return
     if args and args[0].endswith("clang++") and (EXTRA_CXX or EXTRA_LD):
@@ -250,11 +259,30 @@ def build(name, control):
         for old in (CLASS_OLD, CLOSE_OLD, POST_OLD, FIN_OLD, PRE_OLD):
             if text.count(old) != 1: sys.exit(f"anchor not found once in {src}: {old[:40]}")
         text = text.replace(FONT_OLD, FONT_NEW).replace(CLASS_OLD, CLASS_NEW).replace(CLOSE_OLD, CLOSE_NEW).replace(POST_OLD, POST_NEW).replace(FIN_OLD, FIN_NEW).replace(PRE_OLD, PRE_NEW)
+        text = '#include "ufc_achievement_ui.h"\n' + text
+        # 1.13: register the display font in the generated launcher's existing atlas callback.
+        text = text.replace(FONT_NEW, FONT_NEW + "\n    ufc::ConfigureLauncherDisplayFont(atlas,file.parent_path());")
+        # 1.10: Vulkan Native bridge (ufc_native_hooks.cpp), only with --gpu_plugin=native.
+        NATIVE_ANCHOR = "  void OnPreSetup(rex::RuntimeConfig& config) override {"
+        if text.count(NATIVE_ANCHOR) != 1: sys.exit(f"OnPreSetup anchor not found once in {src}")
+        text = text.replace(NATIVE_ANCHOR, "  void OnPostSetup() override { UfcNativeOnPostSetup(runtime(), window(), cache_root()); }\n" + NATIVE_ANCHOR)
+        text = ("#include <filesystem>\nnamespace rex { class Runtime; } namespace rex::ui { class Window; }\n"
+                "void UfcNativeOnPostSetup(rex::Runtime*, rex::ui::Window*, const std::filesystem::path&);\n" + text)
+        cache_paths_old = '    paths.metadata_root=root/"metadata";paths.update_data_root.clear();\n    paths.config_path=root/"config"/"ufc3.toml";'
+        if text.count(cache_paths_old) != 1: sys.exit(f"cache paths anchor not found once in {src}")
+        text = text.replace(cache_paths_old, '    if(rex::cvar::GetFlagByName("gpu_plugin")=="native") paths.cache_root+="-native";\n    paths.metadata_root=root/"metadata";paths.update_data_root.clear();\n    paths.config_path=root/"config"/(rex::cvar::GetFlagByName("gpu_plugin")=="native"?"ufc3-native.toml":"ufc3.toml");')
         if "reborn" in name:
             isolated_paths = 'if(!rex::cvar::GetFlagByName("ufc_test_input_file").empty()) {'
             if text.count(isolated_paths) != 1:
                 sys.exit(f"isolated save path anchor not found once in {src}")
             text = text.replace(isolated_paths, 'if(REXCVAR_GET(ufc_local_test_saves)||!rex::cvar::GetFlagByName("ufc_test_input_file").empty()) {')
+            # 1.10, issue #31: register Reborn's virtual function 82B4E120 (app/common/ufc_vtable_entry_fix.h).
+            vt_old = "ApplyUfcOfflineMemory(runtime()->memory());"
+            if text.count(vt_old) != 1 or text.count('#include "ufc3_init.h"\n') != 1:
+                sys.exit(f"vtable entry anchors not found once in {src}")
+            vt_header = Path(__file__).resolve().parents[2] / "app/common/ufc_vtable_entry_fix.h"
+            text = text.replace(vt_old, vt_old + "UfcInstallVtableEntryFix(runtime()->memory());")
+            text = text.replace('#include "ufc3_init.h"\n', f'#include "ufc3_init.h"\n#include "{vt_header}"\n')
             text = ('#include <rex/cvar.h>\n'
                     'REXCVAR_DEFINE_BOOL(ufc_local_test_saves, false, "Tests", '
                     '"Use saves next to the executable independently of input mode");\n' + text)
@@ -262,6 +290,15 @@ def build(name, control):
         for old, new in QUIT_PATCHES:
             if text.count(old) != 1: sys.exit(f"quit panel anchor not found once in {src}: {old[:40]}")
             text = text.replace(old, new)
+        # 1.13: the in-game menu uses the launcher's fonts, after the ones the game window already has.
+        fonts = "  void OnConfigureFonts(ImFontAtlas* atlas) override {\n    if(!REXCVAR_GET(ufc_configurator))return;"
+        if text.count(fonts) != 1: sys.exit(f"font callback anchor not found once in {src}")
+        text = text.replace(fonts, fonts.replace("return;", '{ufc::ConfigureLauncherDisplayFont(atlas,rex::filesystem::GetExecutableFolder()/"ui",true);return;}'))
+        # 1.13: exclusive fullscreen, or a game window that fits the screen (ufc_launcher_ui.cpp).
+        overlay = "    fps_overlay_ = CreateUfcFpsOverlay(drawer);"
+        if text.count(overlay) != 1: sys.exit(f"overlay anchor not found once in {src}")
+        text = text.replace(overlay, '    ufc::ApplyDisplayMode(std::atoi(rex::cvar::GetFlagByName("window_width").c_str()),'
+                                     'std::atoi(rex::cvar::GetFlagByName("window_height").c_str()));\n' + overlay)
         # BETA1.0: Hydro direct resolve (source-image compute, no EDRAM dump) on by default.
         # UFC_DIRECT_RESOLVE=0 = old path (A/B); UFC_DRES_VERIFY=1 = word-by-word proof; UFC_DRES_BREAK=1 = positive control.
         dres = ('{const char* e=std::getenv("UFC_DIRECT_RESOLVE");rex::cvar::SetFlagByName("ht_direct_resolve",(e&&std::string_view(e)=="0")?"false":"true");'
@@ -307,15 +344,42 @@ def build(name, control):
         overlay.insert(first_include, "-I" + SRC14)
         print(f"[{name}] compile fps_overlay"); run(overlay, v["cwd"], f"{out}/fps_overlay.log")
         link = swap(link, old_overlay, overlay_object)
+        # 1.10: ufc_caf_diagnostics (its DrawIndexedVertices hook also dispatches to the Vulkan Native bridge).
+        old_cafd = next((a for a in link if re.search(r"ufc_caf_diagnostics(?:\.cpp)?\.(obj|o)$", a)), None)
+        if old_cafd:
+            cafd = swap(load_recipe(v["main"]), src, str(Path(__file__).resolve().parents[2] / "app/common/ufc_caf_diagnostics.cpp"))
+            cafd[cafd.index("-o") + 1] = f"{out}/ufc_caf_diagnostics{v['ext']}"
+            cafd.insert(next(i for i, arg in enumerate(cafd) if arg.startswith("-I")), "-I" + SRC14)
+            print(f"[{name}] compile ufc_caf_diagnostics"); run(cafd, v["cwd"], f"{out}/ufc_caf_diagnostics.log")
+            link = swap(link, old_cafd, f"{out}/ufc_caf_diagnostics{v['ext']}")
+        else:
+            print(f"[{name}] ufc_caf_diagnostics not in the link (Native DrawIndexedVertices dispatch unavailable)")
+        # 1.10: the QA test controller from source/app/common (Native captures: capture / capture_seq); the link
+        # recipes held a prebuilt object (launcher-ui-p6). Not with UFC_SELECT_PREVIEW_DIAG (its own variant above).
+        old_ti = next((a for a in link if re.search(r"ufc_test_input(?:\.cpp)?\.(obj|o)$", a)), None)
+        if old_ti and os.environ.get("UFC_SELECT_PREVIEW_DIAG") != "1":
+            ti = swap(load_recipe(v["main"]), src, str(Path(__file__).resolve().parents[2] / "app/common/ufc_test_input.cpp"))
+            ti[ti.index("-o") + 1] = f"{out}/ufc_test_input{v['ext']}"
+            ti.insert(next(i for i, arg in enumerate(ti) if arg.startswith("-I")), "-I" + SRC14)
+            print(f"[{name}] compile ufc_test_input"); run(ti, v["cwd"], f"{out}/ufc_test_input.log")
+            link = swap(link, old_ti, f"{out}/ufc_test_input{v['ext']}")
         # P14.4: Cheats tab hook (automatic training reward); P14.5: native memcpy/memset.
         # Both compiled with the main recipe and added to the link.
         # ufc_native_crt (native memcpy/memset) was measured on 28/10: no CPU/FPS gain -> left out.
-        units = ("ufc_training_rewards", "ufc_crash_report", "ufc_adaptive_rate", "ufc_mods_mount", "ufc_caf_fast_build", "ufc_cutscene_60", "ufc_rex_caf_preview_hold", "ufc_rex_announcer_lines", "ufc_rex_first_boot_save", "ufc_rex_position_guard", "ufc_rex_steady_skin_light", "ufc_quit_panel", "ufc_shm_unlink") + (("ufc_model_guard", "ufc_reborn_caf_page", "ufc_caf_thumb") if "reborn" in name else ()) + (("ufc_select_preview_diag",) if os.environ.get("UFC_SELECT_PREVIEW_DIAG") == "1" else ()) + (("ufc_measure_faults",) if MEASURE else ()) + (("ufc_pgo_dump",) if os.environ.get("UFC_PGO_GEN") == "1" else ())
+        units = ("ufc_training_rewards", "ufc_crash_report", "ufc_adaptive_rate", "ufc_mods_mount", "ufc_caf_fast_build", "ufc_cutscene_60", "ufc_rex_caf_preview_hold", "ufc_rex_announcer_lines", "ufc_rex_first_boot_save", "ufc_rex_position_guard", "ufc_rex_steady_skin_light", "ufc_quit_panel", "ufc_shm_unlink", "ufc_native_hooks", "ufc_cpu_sampler", "ufc_havok_lookup", "ufc_table_bake", "ufc_ticker_speed", "ufc_ui_flipbook", "ufc_menu_guard", "ufc_offline_achievements") + (("ufc_model_guard", "ufc_reborn_caf_page", "ufc_caf_thumb", "ufc_reborn_select_gate", "ufc_reborn_plate", "ufc_reborn_footer_width", "ufc_reborn_caf_card", "ufc_reborn_shirt_fit") if "reborn" in name else ()) + (("ufc_select_preview_diag",) if os.environ.get("UFC_SELECT_PREVIEW_DIAG") == "1" else ("ufc_select_confirm_diag",)) + (("ufc_measure_faults",) if MEASURE else ()) + (("ufc_strength_diag",) if os.environ.get("UFC_STRENGTH_DIAG") == "1" else ()) + (("ufc_pgo_dump",) if os.environ.get("UFC_PGO_GEN") == "1" else ())
         if MEASURE and name.startswith("linux"): link.insert(link.index("-o"), "-Wl,--export-dynamic-symbol=mprotect")
+        # 1.11 diagnostic: guest kernel waits on the game's frame thread (UFC_WAIT_DIAG_UNIT=1; not in candidates).
+        if os.environ.get("UFC_WAIT_DIAG_UNIT") == "1":
+            units += ("ufc_wait_diag",)
+            for imp in ("KeDelayExecutionThread", "KeWaitForMultipleObjects", "KeWaitForSingleObject",
+                        "NtWaitForMultipleObjectsEx", "NtWaitForSingleObjectEx", "NtSetEvent", "KeSetEvent", "NtCreateTimer", "NtSetTimerEx", "NtReleaseSemaphore", "NtCreateEvent", "NtCreateSemaphore"):
+                link.insert(link.index("-o"), f"-Wl,--wrap=__imp__{imp}")
         for unit in units:
             unit_source = str(REPO_UNITS[unit]) if unit in REPO_UNITS and REPO_UNITS[unit].is_file() else f"{SRC14}/{unit}.cpp"
             tr = swap(load_recipe(v["main"]), src, unit_source)
             tr[tr.index("-o") + 1] = f"{out}/{unit}{v['ext']}"
+            if unit == "ufc_native_hooks":  # 1.10: Profile definition shared with rexgpu-native (header only)
+                tr.insert(next(i for i, a in enumerate(tr) if a.startswith("-I")), "-I/mnt/e/UFC3-RexGlue-Lab/sources/nxr-ufc3/include")
             print(f"[{name}] compile {unit}"); run(tr, v["cwd"], f"{out}/{unit}.log")
             link.insert(link.index("-o"), f"{out}/{unit}{v['ext']}")
         # Reborn: ufc_language (NtCreateFile wrapper) from the P14 sources, for the career
@@ -353,6 +417,15 @@ def build(name, control):
         ti[ti.index("-o") + 1] = f"{out}/ufc_test_input{v['ext']}"
         print(f"[{name}] compile ufc_test_input (triggers)"); run(ti, v["cwd"], f"{out}/ufc_test_input.log")
         link = swap(link, p6 + "/ufc_test_input.obj", f"{out}/ufc_test_input{v['ext']}")
+    # 1.10, issue #31: the P6 Career HUD unit (prebuilt in the P12 link) gains the sub_83658800 guard; rebuilt
+    # from the repo source with the main recipe flags (same SDK headers as the rest of the launcher).
+    if "reborn" in name and not control:
+        old_hud = next((a for a in link if re.search(r"/ufc_career_hud\.(obj|o)$", a)), None)
+        if old_hud:
+            hud = swap(load_recipe(v["main"]), src, str(Path(__file__).resolve().parents[2] / "app/common/ufc_career_hud_p6.cpp"))
+            hud[hud.index("-o") + 1] = f"{out}/ufc_career_hud{v['ext']}"
+            print(f"[{name}] compile ufc_career_hud (issue #31 guard)"); run(hud, v["cwd"], f"{out}/ufc_career_hud.log")
+            link = swap(link, old_hud, f"{out}/ufc_career_hud{v['ext']}")
     # A13 test (off by default): UFC_A13_OBJS=<dir> swaps every recompiled chunk for that directory's objects
     # (register options stage A, with the P6 hand edits of chunk 76 reapplied), win-reborn only.
     # BETA 1.8 PGO: UFC_RECOMP_OBJS_<VARIANT>=<dir> does the same for any variant (objects from pgo_recomp.py,
@@ -386,6 +459,15 @@ def build(name, control):
             sys.exit(f"[{name}] Missing BETA 1.8 switch replacement (#24) for {suffix}: {fixed}")
         print(f"[{name}] swap {link[matches[0]]} -> {fixed}")
         link[matches[0]] = str(fixed)
+    if name.startswith("win") and not control:
+        resource_dir = Path(__file__).resolve().parents[2] / "app/common"
+        linker = Path(link[0])
+        windres = linker.with_name(linker.name.removesuffix("clang++") + "windres")
+        manifest_object = f"{out}/ufc3_windows{v['ext']}"
+        print(f"[{name}] compile Windows manifest")
+        run([str(windres), "-O", "coff", "-i", "ufc3_windows.rc", "-o", manifest_object],
+            resource_dir, f"{out}/windows_manifest.log")
+        link.insert(link.index("-o"), manifest_object)
     exe_index = link.index("-o") + 1
     link[exe_index] = f"{out}/{v['exe']}"
     print(f"[{name}] link"); run(link, v["cwd"], f"{out}/link.log")
@@ -398,7 +480,17 @@ def frontdoor(platform=None):
             continue
         a = [x.replace(SRC12, SRC14) for x in load_recipe(f"{P12}/{plat}/frontdoor.command.json")]
         a[a.index("-o") + 1] = f"{out}/{exe}"
+        # 1.13: the session code the front door shares with the launcher now reads the achievements (toml++, in the
+        # SDK's headers) and, on Linux, the display rate through SDL, which the front door does not have.
+        sdk = "/mnt/e/UFC3-RexGlue-Lab/build/" + ("sdk-installed" if plat == "windows" else "sdk-linux-installed")
+        a[1:1] = ["-DUFC_FRONTDOOR=1", "-isystem", f"{sdk}/include"]
         cwd = "/mnt/e/UFC3-RexGlue-Lab/build/native-r9-sdk" if plat == "windows" else "/"
+        if plat == "windows":  # the same identity as the games
+            identity = f"{out}/ufc3_windows.res"
+            run([a[0].removesuffix("clang++") + "windres", "-O", "coff", "-i", "ufc3_windows.rc", "-o", identity],
+                Path(__file__).resolve().parents[2] / "app/common", f"{out}/identity.log")
+            a.insert(a.index("-o"), identity)
+            a.append("-lgdi32")  # the shaders' progress window (launcher_entry.cpp)
         print(f"[frontdoor {plat}]"); run(a, cwd, f"{out}/{plat}.log"); print(sha(f"{out}/{exe}"), exe)
 
 args = [a for a in sys.argv[1:] if not a.startswith("--")]; control = "--control" in sys.argv

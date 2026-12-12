@@ -26,6 +26,13 @@ inline void LogSessionIdentity(const char* edition,bool configurator){
  auto session=rex::cvar::GetFlagByName("ufc_session_id");if(session.empty()){session=NewLogSessionId();rex::cvar::SetFlagByName("ufc_session_id",session);}
  const auto selected=rex::cvar::GetFlagByName("ufc_session_edition");
  REXLOG_INFO("[ufc-session] manifest_format=2 build_id={} session_id={} edition={} launcher_edition={} launch_mode={} in_game_mode={}",BuildId,session,edition,selected.empty()?"direct":selected,configurator?"configurator":"gameplay",configurator?"not_applicable":"not_observed_by_launcher");
- {const auto cpu=DetectCpu();const char* forced=std::getenv("UFC_DISABLE_AVX2");const bool disable=forced&&std::string_view(forced)=="1";REXLOG_INFO("[ufc-cpu] brand=\"{}\" ssse3={} sse4.1={} sse4.2={} popcnt={} avx={} avx2={} fma={} os_ymm={} avx2_usable={} mode=compatibility reason={}",cpu.brand,cpu.ssse3,cpu.sse41,cpu.sse42,cpu.popcnt,cpu.avx,cpu.avx2,cpu.fma,cpu.os_ymm,cpu.avx2_usable(),disable?"forced_by_disable_avx2":"single_build_without_avx2_code");}
+ {const auto cpu=DetectCpu();
+#ifdef UFC_AVX2_BUILD
+  const char* mode="optimized_avx2";const char* reason="x86_64_v3_build";
+#else
+  // The compatibility build runs on a processor with x86-64-v3 when the AVX2 build is missing or forced off.
+  const char* mode="compatibility";const char* reason=*CompatibilityReason(cpu,true)?CompatibilityReason(cpu,true):"optimized_executable_missing";
+#endif
+  REXLOG_INFO("[ufc-cpu] brand=\"{}\" ssse3={} sse4.1={} sse4.2={} popcnt={} avx={} avx2={} fma={} os_ymm={} avx2_usable={} x86_64_v3={} mode={} reason={}",cpu.brand,cpu.ssse3,cpu.sse41,cpu.sse42,cpu.popcnt,cpu.avx,cpu.avx2,cpu.fma,cpu.os_ymm,cpu.avx2_usable(),cpu.x86_64_v3(),mode,reason);}
 }
 }

@@ -391,6 +391,9 @@ REX_HOOK_RAW(sub_828F6E08) {
     while (calls < 64 && ctx.r3.u32 == 0 && BudgetLeft()) {
       const uint32_t step = REX_LOAD_U32(self + 8);
       if (step != 1 && step != 2) break;
+      // The file thread completes an unchanged read independently of the selector.
+      // Poll it again on the next update, while still chaining a completed read.
+      if (step == 1 && last == 1) break;
       if (step == last && calls > 1) {
         const bool extra_wait = std::chrono::steady_clock::now() < deadline;
         if (!extra_wait && !WaitForRead()) break;
@@ -432,7 +435,9 @@ REXCVAR_DEFINE_STRING(ufc_caf_texture_cache_dir, "", "UFC",
 namespace {
 // 2 (BETA 1.8): entries written by BETA 1.7 may hold corrupted textures (#25/#26) or be
 // stored under another texture's key (queued-job race below); they are never read again.
-constexpr uint32_t kCacheVersion = 2;
+// 3 (1.13 rc16): under Vulkan Native above scale 1, entries were compressed from scaled texels (blocks on the
+// skin, shorts and logos; renderer D150) and confirmed so; they are never read again.
+constexpr uint32_t kCacheVersion = 3;
 std::mutex g_cache_mutex;
 uint64_t g_cache_hits = 0, g_cache_misses = 0, g_cache_mismatches = 0;
 

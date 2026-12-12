@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="210" viewBox="0 0 760 210" role="img" aria-labelledby="title desc"><title id="title">Career fight loading at 60 FPS</title><desc id="desc">Desktop (RTX 5060 Ti), Windows, Reborn Career · loading screen still runs at the right speed</desc><style>.t{fill:#191919;font:600 17px -apple-system,Segoe UI,Helvetica,Arial,sans-serif}.s{fill:#666666;font:12px -apple-system,Segoe UI,Helvetica,Arial,sans-serif}.p{fill:#191919;font:600 13px -apple-system,Segoe UI,Helvetica,Arial,sans-serif}.l{fill:#191919;font:13px -apple-system,Segoe UI,Helvetica,Arial,sans-serif}.v{fill:#191919;font:600 12px -apple-system,Segoe UI,Helvetica,Arial,sans-serif}.g{stroke:#d9d9d9;stroke-width:1}.old{fill:#8c8c8c}.legacy{fill:#257de0}.native{fill:#f47230}.ally{fill:#257de0}.mx{fill:#257de0}.fg{fill:#f47230}</style>
+<text class="t" x="0" y="22">Career fight loading at 60 FPS</text>
+<text class="s" x="0" y="42">Desktop (RTX 5060 Ti), Windows, Reborn Career · loading screen still runs at the right speed</text>
+<text class="p" x="0" y="82">Time to the fight <tspan class="s">· lower is better</tspan></text>
+<line class="g" x1="190" y1="90" x2="190" y2="150"/>
+<text class="l" x="180" y="109" text-anchor="end">1.9</text>
+<path class="old" d="M190,94 h416.0 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-416.0 z"/>
+<text class="v" x="616.0" y="109">10.04 s</text>
+<text class="l" x="180" y="137" text-anchor="end">1.13</text>
+<path class="native" d="M190,122 h241.6 a4,4 0 0 1 4,4 v14 a4,4 0 0 1 -4,4 h-241.6 z"/>
+<text class="v" x="441.6" y="137">5.87 s  -42 %</text>
+</svg>

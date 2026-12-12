@@ -9,6 +9,8 @@
 **/ufc_button_art_data_p6.h
 **/ufc_shirt_alias_data.h
 **/assets/
+# The site's own files (GitHub Pages) at the root: fonts under OFL, project screenshots and SVG charts.
+!/assets/
 **/user/
 **/saves/
 **/cache/

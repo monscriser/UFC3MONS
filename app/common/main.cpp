@@ -1,9 +1,13 @@
 #include <cstdlib>
+#include <filesystem>
+namespace rex { class Runtime; } namespace rex::ui { class Window; }
+void UfcNativeOnPostSetup(rex::Runtime* runtime, rex::ui::Window* window, const std::filesystem::path& cache_root);  // ufc_native_hooks.cpp
 #include "ufc_offline_memory.h"
 #include "ufc3_init.h"
 #include "fps_overlay.h"
 #include "ufc_launcher_ui.h"
 #include "ufc_library.h"
+#include "ufc_achievement_ui.h"
 #include <imgui.h>
 #include <rex/ui/window.h>
 REXCVAR_DEFINE_BOOL(ufc_configurator, false, "UFC", "Open the UFC launcher configurator");
@@ -24,6 +28,16 @@ REXCVAR_DEFINE_BOOL(ufc_cp_live_test_controls, false, "Tests", "Enable EXP-028 t
 REXCVAR_DEFINE_BOOL(ufc_timer_resolution,true,"Display","Request 1 ms Windows timer resolution");
 
 void InstallUfcCafDiagnostics();
+#ifndef _WIN32
+#include "ufc_linux_native.h"
+#endif
+// 1.13, Linux: after the SDK installed its fault handler (OnPostSetup); see ufc_linux::InstallFaultLoopGuard.
+static void InstallUfcFaultLoopGuard() {
+#ifndef _WIN32
+  const auto log = rex::cvar::GetFlagByName("log_file");
+  if (!ufc_linux::InstallFaultLoopGuard(log.c_str())) REXLOG_WARN("[ufc-fault] the fault loop guard could not be installed");
+#endif
+}
 void MountUfcLocalizedNames(rex::Runtime*,const std::filesystem::path&);
 class Ufc3App : public rex::ReXApp {
  public:
@@ -40,6 +54,8 @@ class Ufc3App : public rex::ReXApp {
       launcher_=ufc::CreateLauncher(drawer,immediate_drawer(),rex::filesystem::GetExecutableFolder());
       return;
     }
+    ufc::ApplyDisplayMode(std::atoi(rex::cvar::GetFlagByName("window_width").c_str()),
+                          std::atoi(rex::cvar::GetFlagByName("window_height").c_str()));
     fps_overlay_ = CreateUfcFpsOverlay(drawer);
     if (REXCVAR_GET(ufc_cp_live_test_controls)) {
       const auto bind = [](const char* key, const char* flag) {
@@ -77,6 +93,7 @@ class Ufc3App : public rex::ReXApp {
     if(!REXCVAR_GET(ufc_configurator))return;
     auto file=rex::filesystem::GetExecutableFolder()/"ui/Roboto-Medium.ttf";
     if(std::filesystem::is_regular_file(file)){atlas->Clear();atlas->AddFontFromFileTTF(ufc::U8(file).c_str(),16.f);}
+    ufc::ConfigureLauncherDisplayFont(atlas,file.parent_path());
   }
   void OnConfigureStyle(ImGuiStyle& style,rex::ui::Style&) override {
     if(!REXCVAR_GET(ufc_configurator))return;
@@ -112,8 +129,9 @@ class Ufc3App : public rex::ReXApp {
 #else
     paths.cache_root=root/"cache"/"linux-vulkan";
 #endif
+    if(rex::cvar::GetFlagByName("gpu_plugin")=="native") paths.cache_root+="-native";
     paths.metadata_root=root/"metadata";paths.update_data_root.clear();
-    paths.config_path=root/"config"/"ufc3.toml";
+    paths.config_path=root/"config"/(rex::cvar::GetFlagByName("gpu_plugin")=="native"?"ufc3-native.toml":"ufc3.toml");
     std::filesystem::create_directories(root/"config");
   }
   void OnPostLoadXexImage() override {ApplyUfcOfflineMemory(runtime()->memory());MountUfcLocalizedNames(runtime(),std::filesystem::u8path(rex::cvar::GetFlagByName("game_data_root")));}
@@ -145,6 +163,18 @@ class Ufc3App : public rex::ReXApp {
     }
 #endif
     return true;
+  }
+  // 1.10: Vulkan Native (experimental) — bridge to rexgpu-native, only with --gpu_plugin=native (ufc_native_hooks.cpp).
+  std::unique_ptr<rex::ui::AchievementNotificationDialog> CreateAchievementNotificationDialog() override {
+    if (!imgui_drawer() || !immediate_drawer() || !runtime()) return nullptr;
+    return std::make_unique<ufc::achievements::UnlockBanner>(imgui_drawer(), immediate_drawer(), runtime());
+  }
+  void OnPostLaunchModule(rex::system::XThread*) override {
+    if (runtime()) ufc::achievements::CacheTitleCatalog(*runtime());
+  }
+  void OnPostSetup() override {
+    UfcNativeOnPostSetup(runtime(), window(), cache_root());
+    InstallUfcFaultLoopGuard();
   }
   void OnPreSetup(rex::RuntimeConfig& config) override {
     if (!config.graphics && !config.gpu_plugin.empty())

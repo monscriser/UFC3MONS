@@ -1,154 +1,212 @@
 # UFC UNDISPUTED 3 - UFC3MONS RECOMP
 
+<!-- PRÉVIA LOCAL da 1.13 (11/12/2026). Conferir "Estructura del repositorio" e os links de docs contra o repositório na hora de publicar. Nada publicado. -->
+
 [English](README.md) · [Português (Brasil)](README.pt-BR.md) · **Español**
 
-### Proyecto nativo experimental para PC con Windows y Linux
+### Proyecto experimental nativo para PC, Windows y Linux
 
-> 🎯 **Enfoque principal: el mod Reborn.** UFC3MONS se hace primero para el mod comunitario **UFC Undisputed Reborn**. Reborn
-> recibe más pruebas y más correcciones; el juego Original también es compatible. El mérito de Reborn pertenece a sus creadores.
+> 🎯 **Enfoque principal: el mod Reborn.** UFC3MONS se hace primero para el mod de la comunidad **UFC Undisputed Reborn**. Reborn
+> recibe más pruebas y más correcciones; el juego Original también es compatible. El mérito de Reborn es de sus creadores.
 
-**UFC3MONS** es un proyecto experimental y no oficial para ejecutar UFC Undisputed 3 de forma nativa en PC, con Windows y Linux.
-Usa recompilación estática con ReXGlue, un backend gráfico Vulkan y componentes de compatibilidad derivados de Xenia.
+**UFC3MONS** es un proyecto experimental y no oficial que ejecuta UFC Undisputed 3 de forma nativa en PC, en Windows y Linux. Usa
+recompilación estática con ReXGlue y, desde la 1.13, un renderizador Vulkan nativo (basado en NativeXRenderer) por defecto.
 
-El proyecto reúne un launcher de configuración, soporte de mando y teclado, integración con el juego y mejoras de CPU/GPU. Las
-configuraciones del Original y de Reborn se siguen por separado.
+> **La versión 1.13** es la mayor actualización desde el inicio del proyecto: renderizador Vulkan Native, FXAA/SMAA/MSAA, FSR 3.1,
+> DLSS y XeSS, generación de fotogramas, texturas HD opcionales, carga de la pelea en el Modo Carrera un 42 % más rápida, un
+> launcher nuevo, copias de seguridad de la partida y actualizaciones dentro del launcher. Reúne el trabajo interno de las
+> versiones 1.10, 1.11 y 1.12. [Lee las notas de la 1.13](https://github.com/monscriser/UFC3MONS/releases). Los archivos del juego
+> no están incluidos: necesitas tu propia copia.
 
-> La **versión 1.9** corrige el cierre de Reborn en peleas de peso mosca seguidas, hace que las peleas de UFC usen camisetas de UFC
-> y las de PRIDE camisetas de PRIDE, devuelve los acentos a los menús en portugués de Reborn, corrige la rueda de arenas de PRIDE,
-> añade el área Información del sistema con verificación automática del procesador y llega en builds PGO. [Lee las notas de la 1.9](docs/GITHUB-RELEASE-1.9.md).
-> Los archivos del juego original no están incluidos: necesitas tu propia copia del juego.
+[Ver el código](https://github.com/monscriser/UFC3MONS/tree/main/app) · [Releases](https://github.com/monscriser/UFC3MONS/releases) · [Sitio del proyecto](https://monscriser.github.io/UFC3MONS/) · [Informar un problema](https://github.com/monscriser/UFC3MONS/issues)
 
-> **Las actualizaciones públicas están en pausa.** La próxima versión pública será la 1.13, cuando esté terminada, validada y
-> aprobada, sin plazo definido. El desarrollo continúa de forma interna con un renderizador Vulkan nativo.
+<p align="center">
+  <img src="docs/img/1.13/launcher-home.es.jpg" width="49%" alt="Launcher de UFC3MONS, pestaña Inicio">
+  <img src="docs/img/1.13/reborn-career-walkout.jpg" width="49%" alt="Entrada del luchador en una pelea del Modo Carrera de Reborn">
+</p>
+<p align="center">
+  <img src="docs/img/1.13/original-fight.jpg" width="49%" alt="Original, presentación del luchador antes de una Exhibición">
+  <img src="docs/img/1.13/original-arena.jpg" width="49%" alt="Original, selección de arena y árbitro">
+</p>
+<p align="center"><sub>Launcher (Windows) · entrada en el Modo Carrera de Reborn · presentación en el Original · selección de arena en el Original.
+Capturas del juego: 1.13, Vulkan Native, 1280×720, SMAA.</sub></p>
 
-[Ver el código](https://github.com/monscriser/UFC3MONS/tree/main/app) · [Releases](https://github.com/monscriser/UFC3MONS/releases) · [Sitio del proyecto](https://monscriser.github.io/UFC3MONS/) · [Reportar un problema](https://github.com/monscriser/UFC3MONS/issues)
-
-## UFC Undisputed 3 en PC: resumen
+## UFC Undisputed 3 en PC: resumen rápido
 
 | Función | Estado / detalles |
 | --- | --- |
-| Windows | Carrera y Exhibición de Reborn jugables; probado en PC (NVIDIA) y ROG Ally Z1 Extreme |
-| Linux | Pelea de Carrera de Reborn fija a 60 FPS en ROG Ally Z1 Extreme a 20 W (Modo Juego de Steam) |
-| Gráficos | Vulkan mediante el backend derivado de ReXGlue/Xenia; escalado AMD FSR 1 opcional |
-| Audio | Narración completa, incluidos los anuncios de Bruce Buffer |
-| Controles | Mando y teclado reasignable |
+| Windows | Modo Carrera y Exhibición de Reborn jugables; Original jugable |
+| Linux | AppImage que se actualiza solo y conserva el nombre del archivo; FSR 3.1 y generación de fotogramas; ROG Ally / Steam Deck |
+| Gráficos | Vulkan Native (predeterminado) o Legacy; resolución interna de 540p a 2160p; FXAA, SMAA, MSAA; FSR 1, FSR 3.1, DLSS, XeSS |
+| Generación de fotogramas | AMD FSR 3.1 y NVIDIA DLSS, 30→60 y 60→120, desactivada por defecto |
+| Texturas HD | Paquete opcional de 2.782 texturas, descargado, verificado e instalado por el launcher |
+| Shaders | Se compilan una vez en el primer inicio, con barra de progreso (también desde el Modo Juego de Steam en Linux) |
+| Partidas | Copia en ZIP junto al juego en cada inicio; restauración desde el menú F1 del juego |
+| Audio | Comentarios completos, incluidos los anuncios de Bruce Buffer |
+| Controles | Mando con iconos de Xbox, PlayStation o Switch, teclado configurable, ratón en el stick derecho |
 | Ediciones | Carpeta de Reborn, Original (XEX o carpeta) o ISO, leída directamente sin extraer |
-| DLC | Se instala desde una carpeta en el launcher; los luchadores de DLC aparecen en su propia página de selección |
-| Launcher | Portugués (Brasil), inglés y español; Añadir a Steam con artes; Información del sistema |
-| Trucos | Recompensas máximas de entrenamiento (modo Auto), recompensa máxima de técnicas (Auto, experimental) y Dinero doble (Carrera). Todos desactivados por defecto |
-| Contenido del juego | Necesario por separado; no se distribuye aquí |
+| Launcher | Portugués (Brasil), inglés y español; Añadir a Steam con ilustraciones; perfil de RecompLauncher; ZIP de diagnóstico |
+| Logros | Logros sin conexión en lugar de los 8 de Xbox Live; pestaña Trofeos |
+| Contenido del juego | Se necesita aparte; no se distribuye aquí |
+
+Todas las funciones están en Reborn y en el Original; solo la traducción al portugués es de Reborn, porque el Original ya tiene la suya.
+
+## Rendimiento
+
+Mediciones reales; una ejecución por variante salvo que se indique. PC: Ryzen 7 5700X, RTX 5060 Ti, Windows 11, Exhibición en
+Reborn a 1280×720 con la caché de shaders lista.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/1.13/pc-60fps.es.dark.svg">
+  <img src="docs/img/1.13/pc-60fps.es.light.svg" alt="1.9 frente a 1.13 a 60 FPS: 0,1 % low, peor fotograma y carga de la pelea">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/1.13/pc-native.es.dark.svg">
+  <img src="docs/img/1.13/pc-native.es.light.svg" alt="Vulkan Native: uso de la GPU, consumo, memoria de vídeo y FPS sin límite frente a la 1.9">
+</picture>
+
+Vulkan Native cuesta alrededor de 1 ms más de CPU por fotograma en el hilo del juego y alrededor de 1,1 GB más de RAM; por eso el
+mínimo sigue en 8 GB.
+
+<details>
+<summary><b>ROG Ally y un portátil modesto (GeForce MX130)</b></summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/1.13/ally.es.dark.svg">
+  <img src="docs/img/1.13/ally.es.light.svg" alt="ROG Ally: FPS medio y energía por resolución interna, y FPS por TDP">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/1.13/mx130.es.dark.svg">
+  <img src="docs/img/1.13/mx130.es.light.svg" alt="Portátil con GeForce MX130: FPS medio por resolución interna">
+</picture>
+
+- **ROG Ally:** 60 FPS de 540p a 1440p internos; 1080p nativo mantiene 60 FPS hasta 12 W. FSR 3.1 no ahorra energía allí: con
+  batería, usa 1080p nativo o FSR 1.
+- **MX130:** usa una escala interna de 0,5 a 0,75 y deja FSR y la generación de fotogramas desactivados; la GPU ya está al límite.
+</details>
+
+El rendimiento depende de la escena, el hardware, el controlador, los ajustes y el estado de la caché de shaders. La recompilación
+estática por sí sola no garantiza más rendimiento que un emulador.
+
+## Requisitos
+
+| | Mínimo | Recomendado (60 FPS a 1080p) |
+|---|---|---|
+| GPU | Vulkan, nivel GeForce MX130 (2 GB) | GPU integrada del ROG Ally (Z1 Extreme) o superior; 4 GB con texturas HD |
+| CPU | x86-64 con SSSE3 y SSE4.1 (SSE4.2 en Reborn para Windows) | Igual; **AVX2 no es necesario** |
+| RAM | 8 GB | 8 GB o más |
+
+Si al procesador le falta una instrucción necesaria, el launcher lo avisa antes de abrir el juego.
 
 ## Novedades
 
 ```
-P7    ── caché de constant buffers · Carrera reportada fluida en el Ally
-P10   ── lotes de protección de memoria · reutilización de descriptores · limpieza del launcher
-P11   ── camisetas para los 342 modelos de Reborn
-P12   ── camisetas variadas (fijas por modelo)
-P13   ── corrección de memoria en la entrada de los luchadores · temporizador de 1 ms en el Original
-P14   ── nuevo launcher (PT/EN/ES) · Bruce Buffer corregido · AMD FSR 1 · envío a la GPU en dos hilos · trucos
-BETA 1.0 ── sin cámara lenta entre 60 y 30 FPS · direct resolve · pestaña Mods · precompilación opcional de shaders · filtrado de texturas
-BETA 1.1 ── carga directa de texturas · opción de VSync · corrección del overlay de RenderDoc en Linux
-BETA 1.2 ── −28% de GPU por cuadro · sangre corregida a 2× o más · bucle de audio corregido · camiseta/gorra del luchador creado en el Original
-BETA 1.3 ── Original: las copias escaladas ya no se leen de vuelta (3×: ~30 → 59 FPS) · sin caída de FPS en peleas largas
-BETA 1.4 ── Linux, Original: fin de las congelaciones de varios segundos en los cambios de escena
-BETA 1.5 ── menos CPU por draw (todo exacto, 0 diferencias) · corrección de cierre de Reborn (tabla de saltos)
-BETA 1.6 ── readback de GPU más seguro para luchadores creados · recompensa Auto experimental para técnicas de la Carrera
-BETA 1.7 ── entradas e introducciones a 60 FPS a velocidad original · luchador creado en la selección en ~1,5 s · pestaña CAF de Reborn
-BETA 1.8 ── luchadores creados sin negro/estática en AMD · presentación a 60 FPS reales · cierre de la Exhibición peso mosca de Reborn · PGO
-1.9      ── peleas de peso mosca seguidas · título de peso mosca en la tarjeta · camisetas por organización · acentos y títulos de Reborn en PT-BR · rueda de arenas de PRIDE · Información del sistema
+1.9  ── peleas seguidas del peso mosca · camisetas por organización · acentos de PT-BR en Reborn · ruleta de arenas de PRIDE
+1.10 ── renderizador Vulkan Native · seis resoluciones internas · correcciones visuales de Native · bloqueos de Reborn corregidos
+1.11 ── carga de la pelea −42 % · menos tirones antes y durante la pelea · cierres del Modo Carrera de la 1.9 corregidos · PGO
+1.12 ── catálogo de shaders · prioridad de hilos · texturas HD · cierre del menú de pausa corregido · Native por defecto
+1.13 ── FXAA/SMAA/MSAA · FSR 3.1/DLSS/XeSS · generación de fotogramas · launcher nuevo · copias de partida · actualización en el launcher
 ```
 
-P8 y P9 fueron builds de investigación. Los registros detallados, con mediciones, están en las [Releases](https://github.com/monscriser/UFC3MONS/releases).
-
-## Rendimiento
-
-### BETA 1.2 — tiempo de GPU por cuadro de pelea (GPU de escritorio, escala 2×, sin límite de FPS)
-
-```
-BETA 1.1   5.68 ms  ████████████████████████████
-BETA 1.2   4.06 ms  ████████████████████          −28 %
-```
-
-RTX 5060 Ti, la misma pelea repetida, ejecuciones alternadas en una sesión. Cada cambio tiene un parámetro para activarlo o
-desactivarlo en las pruebas: consulta los [parámetros de la BETA 1.2](docs/PARAMETERS-BETA-1.2.md).
-
-### ROG Ally Z1 Extreme, Linux, 20 W — pelea de Carrera de Reborn
-
-| Métrica (misma pelea, Ally a 20 W) | P14.4 | P14.5 |
-|---|---:|---:|
-| FPS medio | 46–50 | **60** |
-| Coste de un fallo de página del write-watch | ~330 µs | **~59 µs** |
-| Tiempo en fallos de página | ~280 ms por segundo | **61 ms por segundo** |
-| Reloj de la GPU | oscilando entre 800 y 2000 MHz | **~1790 MHz, estable** |
-
-En Linux, cada fallo de página del write-watch leía y analizaba el archivo `/proc/self/maps` completo; la comprobación lenta ahora
-solo se ejecuta cuando hace falta. El rendimiento depende de la escena, el hardware, el driver, la configuración y el estado de la
-caché de shaders. La recompilación estática por sí sola no garantiza más rendimiento que un emulador. La versión 1.9 no añade
-nuevas optimizaciones de rendimiento.
-
-![Progreso del desarrollo: FPS de pelea en el Ally, FPS de la edición Original a 3×, tiempo de GPU y CPU por draw (R8 a BETA 1.5)](media/performance-r9.png)
-
-*Mediciones de sesiones y hardware diferentes, no un benchmark controlado.*
+La 1.10, la 1.11 y la 1.12 fueron internas y se publican juntas como 1.13. Las notas detalladas con mediciones, y la historia desde
+las primeras builds, están en las [Releases](https://github.com/monscriser/UFC3MONS/releases).
 
 ## Funciones
 
 ### Launcher
-- Pestañas: **Inicio, Ajustes, Mods, Trucos, Correcciones, Registros, Partidas, Novedades**.
-- Origen del juego: **carpeta de Reborn, XEX/carpeta del Original o ISO** (la ISO se lee directamente).
-- Instalación de DLC desde una carpeta; **Añadir a Steam** crea un acceso directo con artes.
-- Teclado reasignable; soporte de mando.
-- **Información del sistema** (Ajustes): procesador, soporte AVX2 y modo de ejecución, solo lectura. El procesador se verifica antes de abrir el juego.
-- Copia de seguridad de partidas, limpieza de la caché de shaders y carpetas de registros a un clic. **Guardar registros** está desactivado por defecto.
+- Pestañas: **Inicio, Gráficos, Trucos, Trofeos, Mods, Ajustes, Diagnóstico**.
+- Origen del juego: **carpeta de Reborn, XEX/carpeta del Original o ISO** (la ISO se lee directamente); DLC de Reborn detectado.
+- Descarga de texturas HD con un clic, mostrando cada etapa; **Añadir a Steam** crea el acceso directo con ilustraciones.
+- Al abrirse comprueba una vez si hay una versión nueva de UFC3MONS y un paquete nuevo de texturas HD.
+- **Linux:** el AppImage se actualiza desde el launcher. El archivo nuevo se prueba antes de reemplazar al anterior y conserva el
+  mismo nombre y carpeta, así que los accesos directos de Steam siguen funcionando.
+- Teclado configurable; compatibilidad con mando; ratón en el stick derecho (activado por defecto).
+- Exportación de ZIP de diagnóstico. **Guardar registros (logs)** viene desactivado.
+- Seguridad gráfica: tras un fallo de vídeo, restaura el último ajuste que funcionó, cambia a Legacy o juega una vez en modo seguro.
+- En Windows, la actualización se verifica (SHA-256) y vuelve sola a la versión anterior si algo falla.
+
+<p align="center">
+  <img src="docs/img/1.13/launcher-graphics.es.jpg" width="49%" alt="Launcher, pestaña Gráficos">
+  <img src="docs/img/1.13/original-select.jpg" width="49%" alt="Selección de luchadores del Original">
+</p>
 
 ### Gráficos, tiempo y rendimiento
-- Renderizado Vulkan con modificaciones del SDK propias del proyecto; escalado **AMD FSR 1** opcional (desactivado por defecto).
-- Envío a la GPU en dos hilos, cachés de constantes/descriptores, lotes de registros y de protección de memoria.
-- Render targets pequeños a tamaño nativo: la sangre y las marcas se quedan en su sitio a 2× o más.
-- Ruta rápida de fallos de página en Linux; control de readback en Linux que sigue siendo barato en sesiones largas (1.9).
-- Shaders síncronos y límite de 60 FPS. Contador de FPS en el juego con **F6**. Panel para salir: **F4** o Back + Start durante 3 s.
+- Renderizador **Vulkan Native** por defecto; el renderizador anterior (**Legacy**) sigue en el launcher.
+- Resolución interna 540p, 720p, 900p, 1080p, 1440p o 2160p, ajustada por separado de la salida y del reescalador.
+- Antialiasing: FXAA, SMAA (activado por defecto), MSAA 2x/4x. Reescaladores: FSR 1, FSR 3.1, DLSS, XeSS. Mapas de sombra 2x/4x.
+- Generación de fotogramas (FSR 3.1, DLSS), desactivada por defecto; el contador de FPS (**F6**) distingue fotogramas reales y generados.
+- Se incluye un catálogo de shaders que se compila una vez para tu tarjeta en el primer inicio: nada desaparece y la pelea no da tirones.
 
-### Trucos (desactivados por defecto, funcionan con el juego abierto)
-- **Recompensas máximas de entrenamiento (modo Auto):** el entrenamiento AUTO de la Carrera da la mejor nota del entrenamiento manual (4 estrellas).
-- **Dinero doble:** los Creds ganados en cada pelea de la Carrera cuentan el doble, dentro del máximo del propio juego.
-- **Recompensa máxima al aprender/mejorar técnicas (Auto, experimental):** busca la nota más alta en las sesiones Auto de técnicas;
-  la persistencia tras aceptar el resultado aún necesita confirmación en el juego.
+<details>
+<summary>Antialiasing comparado (zoom de 4×)</summary>
+<p align="center"><img src="docs/img/1.13/antialiasing.es.jpg" width="80%" alt="Sin AA, FXAA, SMAA, MSAA 2x y MSAA 4x"></p>
+</details>
+
+### Partidas guardadas
+- En cada inicio se crea una copia en ZIP de la partida junto al juego ("UFC3MONS - Backups de save"); se conservan las 5 últimas.
+- **F1 › Diagnóstico:** crea una copia al momento o elige una para restaurar en el próximo inicio (antes se copia la partida actual).
+
+### Menú del juego (F1)
+- **F1**, o Back + Start mantenidos 3 s: pausa el juego y el audio; funciona con ratón, teclado o mando (LB/RB cambian de pestaña).
+- Pestañas: **Pausa** (volver, reiniciar, salir), **Gráficos** (vídeo y texturas HD), **Trucos**, **Trofeos**, **Controles** (idioma
+  del juego, teclado y mando) y **Diagnóstico** (copias de la partida y registros), con el aspecto del launcher.
+
+### Logros
+- Los 8 logros que exigían Xbox LIVE se consiguen sin conexión (peleas y rachas en Exhibición, torneo, Modo Evento, dos jugadores).
+- Aviso en el juego con imagen y sonido, al estilo UFC3MONS o Xbox 360 (ambos se pueden desactivar).
+- Pestaña **Trofeos** en el launcher y en F1: progreso, Gamerscore, fechas de desbloqueo, filtros y logros secretos.
+
+### Trucos (Modo Carrera, desactivados por defecto)
+- **Recompensa completa en el entrenamiento automático:** entrenar en AUTO rinde lo mismo que 4 estrellas en el manual.
+- **Recompensa máxima al aprender/mejorar técnicas (Auto):** aprender o mejorar un golpe en AUTO da 1.000 puntos y la recompensa máxima.
+- **Habilidad al máximo en un entrenamiento** y **Entrenar todas las habilidades a la vez:** juntas, una sesión lleva todo al máximo del juego.
+- **Dinero doble:** cada pelea del Modo Carrera paga el doble de Creds, hasta el límite del juego. Los trucos funcionan con el juego abierto.
+
+### Save Editor (pestaña Trucos)
+- Cambia los **Creds**, los **22 atributos** ("Todo a 100"), las **acciones restantes** y el **récord** (V-D-E) del luchador del Modo Carrera.
+- El launcher vuelve a firmar la partida como hace el juego, así que el juego la acepta.
+- La carpeta del luchador se copia a una copia de seguridad antes de cada escritura. Edita con el juego cerrado.
+
+### Iconos de los botones
+- Iconos de Xbox, PlayStation, Nintendo Switch o teclado en todas las pantallas del juego (en los dos renderizadores), en el launcher y en F1.
+  El modo **Automático** sigue al mando en uso; con teclado, los iconos muestran tus teclas. El Switch Pro usa el orden A/B, X/Y de Nintendo.
 
 ### Reborn
-- Camisetas para los **342** modelos de luchadores; las peleas de UFC usan camisetas de UFC o neutras y las de PRIDE, camisetas de PRIDE o neutras (1.9).
-- Acentos restaurados en los menús en portugués (1.9).
-- Título de peso mosca en la tarjeta previa a la pelea; títulos de categoría en portugués en la tarjeta y el marcador cuando el juego está en portugués (1.9).
+- La Exhibición ya no se bloquea con el luchador de la esquina azul; bloqueo y dos cierres del Modo Carrera de la 1.9 corregidos.
+- La tarjeta del luchador creado antes de la pelea muestra la ciudad natal, tres puntos fuertes y cifras de su récord, actualizadas tras cada pelea.
+- Menús en portugués con una fuente que tiene letras acentuadas de verdad; 5.373 textos revisados con los términos oficiales de UFC Brasil.
+- Camisetas para los **342** modelos de luchador, por organización.
 - Los archivos originales del juego nunca se modifican; se crean copias compatibles en el primer inicio.
+- Los luchadores de los DLC vuelven a la lista de Exhibición.
 
 ## Compatibilidad con el Original y Reborn
 
-| Configuración | Estado actual del desarrollo |
+| Configuración | Estado actual |
 | --- | --- |
-| Reborn | Carrera y Exhibición jugables en Windows y Linux; peleas de peso mosca seguidas probadas en PC (1.9) |
-| Original | Jugable desde XEX/carpeta o ISO. Los luchadores creados (CAF) guardan correctamente piel, camiseta y gorra |
-| Ambos | DLC compatible. Se agradecen más pruebas de jugabilidad, partidas, controles y hardware |
+| Reborn | Modo Carrera y Exhibición jugables en Windows y Linux |
+| Original | Jugable desde XEX/carpeta o ISO; los luchadores creados (CAF) se guardan correctamente |
+| Ambos | DLC compatible. Se agradecen más pruebas de juego, partidas, mandos y hardware |
 
 ## Primeros pasos
 
 ### Para jugadores
-1. Descarga el zip de Windows o el AppImage de Linux en las [Releases](https://github.com/monscriser/UFC3MONS/releases).
-   - El zip de Windows contiene `Launcher-Config.exe`, `UFC3.exe` y `data/`. Cada archivo tiene un `.sha256` para comprobarlo.
-2. Abre el launcher y apúntalo a **tu propia** copia del juego: carpeta de Reborn, XEX/carpeta del Original o ISO.
-3. Opcional: instala DLC desde una carpeta, elige resolución/FSR 1 e idioma, o usa **Añadir a Steam**.
-4. Pulsa **JUGAR**.
+1. Descarga el zip de Windows o el AppImage de Linux en las [Releases](https://github.com/monscriser/UFC3MONS/releases) y comprueba
+   su SHA-256 con el de las notas de la versión.
+2. Abre el launcher y apúntalo a **tu propio** juego: carpeta de Reborn, XEX/carpeta del Original o ISO.
+3. Opcional: descarga las texturas HD, elige resolución, antialiasing y reescalador, o usa **Añadir a Steam**.
+4. Pulsa **JUGAR**. En el primer inicio los shaders se compilan una vez, con barra de progreso.
 
-**Requisitos:** tarjeta gráfica con Vulkan y procesador x86-64 con SSSE3 y SSE4.1 (SSE4.2 en Reborn para Windows). **AVX2 no es
-necesario.** Si al procesador le falta alguna instrucción necesaria, el launcher lo avisa antes de abrir el juego.
-
-El botón **Download ZIP** de GitHub descarga el código fuente, no un juego jugable. No se incluyen datos del juego, DLC ni partidas.
+El botón **Download ZIP** de GitHub descarga el código fuente, no un juego listo. No se incluyen datos del juego, DLC ni partidas.
 
 ### Para desarrolladores
-1. Lee [dependencias y limitaciones de compilación](docs/DEPENDENCIAS.md).
-2. Usa `app/common/` para el código actual del launcher y de la integración. Consulta `app/variants/` para las instantáneas históricas.
+1. Lee las [dependencias y limitaciones de compilación](docs/DEPENDENCIAS.md).
+2. Usa `app/common/` para el código actual del launcher y de la integración.
 3. Revisa `sdk-modified/` y los cambios incrementales en `patches/`.
-4. Trata `scripts/historical/` como registros del entorno original, no como comandos de compilación portables.
+4. Trata `scripts/historical/` como registro del entorno original, no como comandos de compilación portables.
 
-Una compilación limpia aún requiere un SDK compatible, código generado a partir de tu propia copia del juego y otras dependencias locales.
+Una compilación limpia aún requiere un SDK compatible, el código generado a partir de tu copia del juego y otras dependencias locales.
 
 ## Estructura del repositorio
 
@@ -157,46 +215,54 @@ Una compilación limpia aún requiere un SDK compatible, código generado a part
 | `app/common/` | Código compartido de la integración y del launcher |
 | `app/variants/` | Archivos de integración por plataforma y edición |
 | `app/fixes/` | Correcciones de entrada/presentación y muestreadores de diagnóstico opcionales |
-| `sdk-modified/` | Modificaciones de GPU/runtime, headers de apoyo y el shader de readback |
-| `patches/` | Cambios incrementales respecto a instantáneas locales anteriores |
+| `sdk-modified/` | Cambios en la GPU/runtime y cabeceras de apoyo |
+| `renderer/nxr-ufc3/` | Renderizador Vulkan Native (NativeXRenderer, MIT) tal como salió en la 1.13; cambios en `docs/decisions.md` |
+| `patches/` | Cambios incrementales respecto a versiones locales anteriores |
 | `scripts/` | Scripts de parche, compilación, empaquetado y medición (rutas locales) |
-| `docs/` | Estado del desarrollo, dependencias, notas de versión e información de publicación |
-| `LICENSES/` | Licencia de terceros incluida |
-| `index.html` | Página independiente del proyecto para GitHub Pages |
+| `docs/` | Estado del desarrollo, dependencias, notas de versión, capturas y gráficos |
+| `LICENSES/` | Licencias de terceros incluidas |
+| `index.html` | Página del proyecto para GitHub Pages |
 
 ## Limitaciones conocidas
 
-- Por debajo de 30 FPS la acción todavía se ralentiza (entre 60 y 30 FPS la velocidad es normal desde la BETA 1.0).
-- Las mayúsculas acentuadas de la fuente de los menús de Reborn quedan un poco más bajas que las demás.
-- Algunos menús, vídeos (Bink) y pantallas de carga van a 30 FPS o caen por momentos.
-- No se midieron los FPS en pelea en el Steam Deck en la 1.9.
-- Los overlays externos pueden mostrar la tasa de cuadros del compositor; F6 muestra el contador del propio juego.
-- Las recetas históricas reutilizan objetos locales y headers precompilados. Las compilaciones portables y reproducibles siguen pendientes.
-- El código generado del juego y `ufc_offline_memory.h` se excluyen a propósito del código fuente.
+- Por debajo de 30 FPS la acción aún se ralentiza (entre 60 y 30 FPS la velocidad sigue siendo normal).
+- Algunos menús, vídeos (Bink) y pantallas de carga van a 30 FPS o bajan por momentos.
+- En el ROG Ally, una pausa de 60 a 120 ms cuando entran los luchadores (en el código del propio juego) mantiene el 1 % low cerca de 45 FPS.
+- La pantalla completa exclusiva no se probó en una pantalla real; la pantalla completa sin bordes es el modo probado.
+- El español está en el launcher y en la documentación, no dentro del juego.
+- Las recetas históricas reutilizan objetos y cabeceras precompiladas locales. Las compilaciones portables y reproducibles están pendientes.
+- El código generado del juego y `ufc_offline_memory.h` quedan fuera del código fuente a propósito.
 
-## Reportar problemas y contribuir
+## Informar problemas y contribuir
 
-Abre un [issue](https://github.com/monscriser/UFC3MONS/issues) con la versión (por ejemplo, 1.9), la edición Original/Reborn, el
-sistema operativo, CPU, GPU, driver, escena, modo de juego, pasos para reproducir, ajustes de pantalla y los registros relevantes.
-Para obtener registros, activa **Guardar registros** en **Registros**, juega y usa **Abrir todos los registros**. Las capturas
-ayudan si no tienen información personal.
+Abre una [issue](https://github.com/monscriser/UFC3MONS/issues) con la versión (por ejemplo 1.13), la edición Original/Reborn, el
+renderizador (Native o Legacy), el sistema, CPU, GPU, controlador, escena, modo de juego, los pasos para reproducirlo y los ajustes de
+pantalla. La pestaña **Diagnóstico** exporta un ZIP con los registros; activa **Guardar registros (logs)** antes, juega y después
+expórtalo. Las capturas ayudan, siempre que no tengan información personal.
 
-No subas archivos del juego, DLC, código generado del juego ni partidas personales a issues públicos.
+No subas archivos del juego, DLC, código generado del juego ni partidas personales a issues públicas.
 
 ## Créditos y licencias
 
-Gracias a los desarrolladores y colaboradores de **ReXGlue**, **Xenia**, **Dear ImGui**, **RenderDoc**, **AMD FidelityFX
-(FSR 1)** y a las comunidades de gráficos y recompilación. El trabajo previo de rendimiento de HydroThunderPORT inspiró
-optimizaciones adaptadas para este proyecto.
+Gracias a las personas y proyectos cuyo trabajo e ideas dieron forma a este proyecto:
+- [ReXGlue](https://github.com/rexglue/rexglue-sdk) y [Xenia](https://xenia.jp/): base de la recompilación estática y de la compatibilidad.
+- [NativeXRenderer](https://github.com/ElGuslml/NativeXRenderer) (ElGuslml): base del renderizador Vulkan Native. [DiligentCore](https://github.com/DiligentGraphics/DiligentCore): capa gráfica.
+- [WWE SVR 2010 RECOMP](https://github.com/nefariousjosiah/WWE-SVR2010-RECOMP) (nefariousjosiah): ideas para cargar las peleas más rápido y aliviar la CPU.
+- [UFC3ReX](https://github.com/360recomper/UFC3ReX) (360recomper): ideas detrás de varias correcciones. Estudiamos cómo se explicó
+  cada problema y escribimos nuestra propia implementación; no se incluye código de UFC3ReX.
+- [UFC3MONS-Cheat-Table](https://github.com/Tostika/UFC3MONS-Cheat-Table) (Tostika): referencia importante para la pestaña Trucos.
+- [SpartanPort](https://github.com/FelipePrado0/SpartanPort): referencia para el diseño del launcher nuevo. [SavageWindRecomp](https://github.com/Revivedx/SavageWindRecomp) (Revivedx): la idea de la actualización del
+  AppImage que conserva el nombre del archivo. El trabajo de rendimiento de [HydroThunderPORT](https://github.com/monscriser/HydroThunderPORT) inspiró varias optimizaciones.
+- Correcciones adaptadas de [skullburglar](https://github.com/nlwstein/skullburglar) (nlwstein), [RecompiledHaloReach](https://github.com/Dyotson/RecompiledHaloReach) (Dyotson), [pgr4-native](https://github.com/shaunsingh/pgr4-native) (shaunsingh), [Xenia
+  Canary](https://github.com/xenia-canary/xenia-canary) y [Xenia Edge](https://github.com/has207/xenia-edge).
+- [AMD FidelityFX (FSR 1, FSR 3.1, generación de fotogramas, CAS)](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK), [NVIDIA DLSS](https://github.com/NVIDIA/DLSS) y [NIS](https://github.com/NVIDIAGameWorks/NVIDIAImageScaling), [Intel XeSS](https://github.com/intel/xess), [SMAA](https://github.com/iryoku/smaa), [FXAA](https://docs.nvidia.com/gameworks/content/gameworkslibrary/graphicssamples/opengl_samples/fxaa.htm),
+  [Upscayl](https://github.com/upscayl/upscayl) (texturas HD), [Dear ImGui](https://github.com/ocornut/imgui), [RenderDoc](https://renderdoc.org/) y la fuente [Barlow](https://github.com/jpt/barlow).
+- [XERJ](https://xerj.org/): búsqueda local de código usada en el desarrollo.
+- El equipo de [UFC Undisputed Reborn](https://discord.com/servers/undisputed-reborn-1444050108072333516), cuyo mod es el enfoque principal de UFC3MONS.
 
-Algunas correcciones de la BETA 1.7 partieron de ideas encontradas en [UFC3ReX](https://github.com/360recomper/UFC3ReX), de
-360recomper: el bloqueo de la vista previa 3D del luchador creado, el locutor esperando Start, el guardado de las respuestas del
-primer inicio, el cierre al cargar Liddell vs Quarry en PRIDE y la opción de iluminación estable de la piel. Estudiamos cómo
-explicaron cada problema y escribimos nuestra propia implementación; no se incluye código de UFC3ReX en este repositorio.
+El código propio usa la licencia [MIT](LICENSE). Los archivos derivados de ReXGlue/Xenia mantienen la licencia BSD; cada componente
+de terceros mantiene la suya. Consulta los [avisos de terceros](THIRD_PARTY_NOTICES.md) y las [LICENSES](LICENSES/).
 
-El código propio usa la licencia [MIT](LICENSE). Los archivos derivados de ReXGlue/Xenia conservan la licencia BSD; el header de
-RenderDoc conserva su aviso MIT. Consulta los [avisos de terceros](THIRD_PARTY_NOTICES.md) y [LICENSES](LICENSES/).
-
-UFC3MONS es un proyecto comunitario no oficial, sin vínculo ni respaldo de los desarrolladores, editores o titulares de las marcas
-del juego original. Los nombres, artes y contenidos de UFC Undisputed 3 pertenecen a sus respectivos titulares. Este repositorio
-no concede ninguna licencia sobre esos materiales.
+UFC3MONS es un proyecto no oficial de la comunidad, sin relación con los desarrolladores, distribuidoras o titulares de las marcas
+del juego original, ni respaldado por ellos. Los nombres, el arte y el contenido de UFC Undisputed 3 pertenecen a sus titulares. Este
+repositorio no concede licencia sobre esos materiales.

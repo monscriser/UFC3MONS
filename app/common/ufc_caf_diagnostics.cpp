@@ -63,6 +63,7 @@ void InstallUfcCafDiagnostics(){
 extern "C" void __imp__sub_82794700(PPCContext&,uint8_t*);
 extern "C" void __imp__sub_82794378(PPCContext&,uint8_t*);
 extern "C" void __imp__sub_82384100(PPCContext&,uint8_t*);
+void UfcNativeCall(uint8_t call,void(*original)(PPCContext&,uint8_t*),PPCContext& ctx,uint8_t* base);  // ufc_native_hooks.cpp
 extern "C" void __imp__sub_8236F328(PPCContext&,uint8_t*);
 extern "C" void __imp__sub_82370568(PPCContext&,uint8_t*);
 extern "C" void __imp__sub_8274A0D8(PPCContext&,uint8_t*);
@@ -107,7 +108,8 @@ REX_HOOK_RAW(sub_82794378){
 }
 REX_HOOK_RAW(sub_82384100){
  if(in_caf_save&&REXCVAR_GET(ufc_caf_diagnostics)){REXLOG_WARN("[caf-save] draw-indexed lr={:08X} device={:08X} index-buffer={:08X} primitive={} start={} count={} r7={:08X}",uint32_t(ctx.lr),ctx.r3.u32,Word(base,ctx.r3.u32+12684),ctx.r4.u32,ctx.r5.u32,ctx.r6.u32,ctx.r7.u32);rex::FlushLogging();}
- __imp__sub_82384100(ctx,base);
+ // 1.10: DrawIndexedVertices is also a Vulkan Native entry point; the dispatch is a no-op without rexgpu-native.
+ UfcNativeCall(/*native_x_renderer::Call::kDrawIndexedVertices*/0,&__imp__sub_82384100,ctx,base);
 }
 
 // The mod's copy was queued, but its following fence/flush still accessed the

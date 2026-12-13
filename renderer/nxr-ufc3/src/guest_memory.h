@@ -75,13 +75,24 @@ class GuestMemory final : public rex::graphics::SharedMemory {
   // they become write-watched, and the invalidation the mirror widens around a CPU write stops at them, so the
   // global watches report a resolve destination only when its own memory changes. The mirror keeps its data
   // there: a draw reading that memory as vertices reads what was last uploaded.
-  // Its pages stay watched from then on (D97).
+  // Its pages stay watched from then on (D97), and the first request that reads them checks that the mirror holds
+  // what guest memory does (D153).
   void ResolveWritten(uint32_t start, uint32_t length);
   // UFC3MONS: a pixel shader exported [start, start + length) into the buffer (memexport), and the data was copied back
   // into guest memory. The pages are valid and watched as after a resolve, and the watches fire (as the SDK's
   // RangeWrittenByGpu): textures over that memory are loaded again. The buffer leaves the read state.
   void MemExportWritten(uint32_t start, uint32_t length);
   void LeftReadState() { in_read_state_ = false; }
+
+  // UFC3MONS (D153): the SDK's requests, then the pages a resolve marked valid without their data having been compared.
+  bool RequestRanges(const std::pair<uint32_t, uint32_t>* ranges, size_t count);
+  bool RequestRange(uint32_t start, uint32_t length) {
+    const std::pair<uint32_t, uint32_t> range(start, length);
+    return RequestRanges(&range, 1);
+  }
+
+  // The check alone, for a range already requested (the texture cache requests through the SDK's class).
+  bool CheckResolveMarked(uint32_t start, uint32_t length);
 
   // Around the texture cache's requests (GuestTextures::RequestTextures): the pages they upload stay watched (D97).
   void BeginTextureRequests() { ++texture_requests_; }
@@ -125,9 +136,15 @@ class GuestMemory final : public rex::graphics::SharedMemory {
   void AppendMirrored(uint32_t address, uint32_t size, std::vector<uint8_t>& out) const;
   void MarkDrawn() { ++drawn_; }
 
+  // UFC3MONS (D154): copies `size` bytes into guest memory that the game may free meanwhile; returns the bytes of the
+  // pages that could not be written, instead of raising the exception a plain copy does.
+  static uint32_t WriteAccessible(uint8_t* guest, const uint8_t* data, uint32_t size);
+
   // Before GPU work reads the mirror (draws, texture loads): after uploads, puts the buffer in one state
   // for every way it is read (storage buffer and index buffer), so binding it needs no further barrier.
   void PrepareForRead(Diligent::IDeviceContext* context);
+  // UFC3MONS diagnostic: what the mirror on the GPU holds (waits for the GPU); empty when it could not be read.
+  std::vector<uint8_t> ReadMirror(uint32_t address, uint32_t size);
 
   // Bytes uploaded since the last call.
   uint64_t TakeUploadedBytes() {
@@ -183,6 +200,11 @@ class GuestMemory final : public rex::graphics::SharedMemory {
   // D98: per page, the window in which an unwatched page was last hashed (0: none).
   std::vector<uint32_t> checked_window_;
   std::vector<uint8_t> page_uses_;  // UFC3MONS, for the log: 1 uploaded for a texture, 2 for anything else
+  // D153: per page, 1 while only a resolve made it valid: the mirror may hold older data than guest memory.
+  std::vector<uint8_t> resolve_marked_;
+  std::vector<std::pair<uint32_t, uint32_t>> marked_ranges_;
+  uint64_t marked_checked_ = 0, marked_copied_ = 0;
+  uint32_t logged_marked_ = 0;
   uint32_t window_ = 0;
   bool window_open_ = false;
   uint32_t frame_ = 0;

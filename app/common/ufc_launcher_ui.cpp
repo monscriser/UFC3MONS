@@ -670,7 +670,10 @@ class Launcher final:public rex::ui::ImGuiDialog{
  void GameLanguage(){
   BeginCard("GameLanguage",ImVec2(0,0));
   CardTitle(L("Idioma do jogo","Game language","Idioma del juego"),nullptr);
-  const char* languages[]={"English","Português (Brasil)","Español","Français","Italiano","Deutsch"};graphics_options::Choice(L("Menus e textos","Menus and text","Menús y textos"),&settings_.game_language,languages,6);
+  const char* languages[]={"English","Português (Brasil)","Español","Français","Italiano","Deutsch",
+    L("Idioma do sistema","Same as your PC","Idioma del sistema")};
+  graphics_options::Choice(L("Menus e textos","Menus and text","Menús y textos"),&settings_.game_language,languages,
+                           static_cast<int>(std::size(languages)));
   Muted(L("Vale para os menus e textos do jogo. Os nomes dos lutadores do Reborn continuam em inglês.","Applies to the game's menus and text. Reborn fighter names stay in English.","Se aplica a los menús y textos del juego. Los nombres de los luchadores de Reborn siguen en inglés."));
   EndCard();
  }

@@ -5136,3 +5136,22 @@ still cuts it. 0.0015 keeps a margin for the legs; Career presentation at 1080p 
 Shirts over shorts keep 0.012.
 
 **Revisit if:** a leg shows through the shorts in Native and not in Legacy.
+
+## D153 — Pages a resolve marked valid are compared before they are read (2026-12-12, UFC3MONS)
+
+`GuestMemory::ResolveWritten` marks a resolve destination's pages valid so that the CPU's writes there are reported (D70,
+D74), whatever the mirror on the GPU holds. UFC 3 reuses that memory: in PRIDE's post-fight the cornermen's meshes lie
+where the reflection cubes (64x64x6) were resolved. Their pages were valid with older bytes in the mirror, so they were
+never copied, and the cornermen exploded in some fights, with SMAA as with MSAA. Read back from the GPU, the static vertex
+streams of those draws differed from guest memory, all inside the cubes' ranges.
+
+Such pages are now flagged; the first request that reads them (vertices, indices, textures) compares them by hash and
+copies those that differ. The log says so ("read where a resolve was", and totals every 1800 frames).
+
+**Revisit if:** "pages read where a resolve was ... copied" grows every frame: a resolve and a mesh share pages.
+
+## D154 — The memory export's write-back does not raise on pages freed meanwhile (2026-12-12, UFC3MONS)
+
+D148 asks whether the guest can access each page before writing it, but the game may free the page between the question and
+the copy: the Original's Exhibition crashed there once in the 1.14 tests (0xC0000005 writing, `ReadBackMemExport`). The
+copy goes through WriteProcessMemory (process_vm_writev on Linux), which fails for such a page; it is counted as skipped.

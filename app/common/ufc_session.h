@@ -171,6 +171,7 @@ class Session{
   if(!safe_video)preferred.Save(installation.game);
   auto settings=preferred;
   if(safe_video)GraphicsRecovery::SafeMode(settings);
+  settings.game_language = EffectiveGameLanguage(settings.game_language);
   bool original=!installation.iso.empty()||Hash(installation.game/"default.xex")==OriginalSHA;
   // 1.9 AVX2.md: refuse a CPU below the game executable's instruction set before starting it (the front door has no SSE4 code).
   {const auto cpu=DetectCpu();const auto missing=MissingCpuRequirement(cpu,original);if(!missing.empty())throw std::runtime_error("Processador incompatível / Incompatible processor: "+cpu.brand+"\n\nFalta / Missing: "+missing+"\n\nO UFC3MONS exige um processador x86-64 com SSSE3 e SSE4.1"+std::string(original?"":" (SSE4.2 no Reborn para Windows)")+". AVX2 nao e necessario.\nUFC3MONS requires an x86-64 processor with SSSE3 and SSE4.1"+std::string(original?"":" (SSE4.2 for Reborn on Windows)")+". AVX2 is not required.");}

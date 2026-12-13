@@ -36,6 +36,7 @@ extern "C" void __imp__sub_829A9620(PPCContext& ctx, uint8_t* base);
 extern "C" void __imp__sub_829A8EE8(PPCContext& ctx, uint8_t* base);
 extern "C" void __imp__sub_82EF5488(PPCContext& ctx, uint8_t* base);
 extern "C" void __imp__sub_82A77658(PPCContext& ctx, uint8_t* base);
+extern "C" void __imp__sub_8367F500(PPCContext& ctx, uint8_t* base);
 
 namespace {
 constexpr uint32_t kSideObj[2] = {3448, 3452};
@@ -59,6 +60,28 @@ uint32_t PageCount(PPCContext& ctx, uint8_t* base, uint32_t page) {
   return call.r3.u32;
 }
 }  // namespace
+
+// Reborn's grid handler was written for the UFC and PRIDE pages. It passes the PRIDE
+// count for every other page, even when the CAF/DLC page has far fewer fighters.
+// Use the same per-page count as the selector before a grid move commits its cursor.
+REX_HOOK_RAW(sub_8367F500) {
+  const uint32_t side_obj = ctx.r30.u32;
+  if (GuestPointer(side_obj)) {
+    const uint32_t page = REX_LOAD_U32(side_obj + kPage);
+    if (page == kCaf || page == kDlc) {
+      const uint32_t count = PageCount(ctx, base, page);
+      if (count != ctx.r4.u32)
+        REXLOG_DEBUG("[ufc-reborn-caf] grid page={} cursor={} count={} (PRIDE count={})",
+                     page, ctx.r3.u32, count, ctx.r4.u32);
+      if (ctx.r3.u32 >= count) {
+        ctx.r3.u64 = 0;
+        return;
+      }
+      ctx.r4.u64 = count;
+    }
+  }
+  __imp__sub_8367F500(ctx, base);
+}
 
 // Page step. Live registers at this entry (sub_829A9480 and Reborn's handler branch here):
 // r30 = side object, r22 = side (0/1), r21 = step mask (bit 8 = -1, else bit 2 = +1),

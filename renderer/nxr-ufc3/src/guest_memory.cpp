@@ -263,6 +263,7 @@ bool GuestMemory::Initialize() {
   page_hashes_.assign(kBufferSize >> page_size_log2(), 0);
   page_writes_.assign(kBufferSize >> page_size_log2(), PageWrites{});
   checked_window_.assign(kBufferSize >> page_size_log2(), 0);
+  resolve_marked_.assign(kBufferSize >> page_size_log2(), 0);
   page_uses_.assign(kBufferSize >> page_size_log2(), 0);
   copied_drawn_.assign(kBufferSize >> page_size_log2(), 0);
   if (!InitializeSparse()) {
@@ -355,6 +356,7 @@ bool GuestMemory::UploadRanges(const std::vector<std::pair<uint32_t, uint32_t>>&
   for (const auto& [page_first, page_count] : upload_page_ranges) {
     for (uint32_t page = page_first; page < page_first + page_count; ++page) {
       page_uses_[page] |= texture_requests_ > 0 ? 1 : 2;
+      resolve_marked_[page] = 0;  // compared below (D153)
     }
     // Valid before the data is read, as the SDK does: a CPU write from now on invalidates the pages again. The
     // pages rewritten every frame are left invalid instead, unwatched (D97): every request hashes them.
@@ -432,6 +434,80 @@ bool GuestMemory::UploadRanges(const std::vector<std::pair<uint32_t, uint32_t>>&
   if (!trace_pages.empty() && trace_pages.find_first_not_of('.') != std::string::npos) {
     REXLOG_INFO("[nxr-trace] frame {} upload{} {:#010x}: {}", frame_, texture_requests_ > 0 ? " (texture)" : "",
                 trace_first << page_shift, trace_pages);
+  }
+  return true;
+}
+
+uint32_t GuestMemory::WriteAccessible(uint8_t* guest, const uint8_t* data, uint32_t size) {
+#ifdef _WIN32
+  const HANDLE process = GetCurrentProcess();
+  auto write = [process](uint8_t* to, const uint8_t* from, size_t length) {
+    SIZE_T written = 0;
+    return WriteProcessMemory(process, to, from, length, &written) && written == length;
+  };
+#else
+  const pid_t process = getpid();
+  auto write = [process](uint8_t* to, const uint8_t* from, size_t length) {
+    iovec local{const_cast<uint8_t*>(from), length};
+    iovec remote{to, length};
+    return process_vm_writev(process, &local, 1, &remote, 1, 0) == static_cast<ssize_t>(length);
+  };
+#endif
+  constexpr uint32_t kBlock = 0x10000, kPage = 0x1000;
+  uint32_t skipped = 0;
+  for (uint32_t block = 0; block < size; block += kBlock) {
+    const uint32_t block_size = std::min(kBlock, size - block);
+    if (write(guest + block, data + block, block_size)) continue;
+    // To the next page boundary each time: a page is written whole or not at all.
+    for (uint32_t done = 0; done < block_size;) {
+      uint8_t* to = guest + block + done;
+      const uint32_t length = std::min(kPage - uint32_t(reinterpret_cast<uintptr_t>(to) & (kPage - 1)), block_size - done);
+      if (!write(to, data + block + done, length)) skipped += length;
+      done += length;
+    }
+  }
+  return skipped;
+}
+
+bool GuestMemory::RequestRanges(const std::pair<uint32_t, uint32_t>* ranges, size_t count) {
+  if (!SharedMemory::RequestRanges(ranges, count)) return false;
+  for (size_t i = 0; ranges && i < count; ++i) {
+    if (!CheckResolveMarked(ranges[i].first, ranges[i].second)) return false;
+  }
+  return true;
+}
+
+bool GuestMemory::CheckResolveMarked(uint32_t start, uint32_t length) {
+  // D153: a resolve marks its pages valid to have the CPU's writes there reported, whatever the mirror holds. The game
+  // reuses such memory: what it had written there before the mark was never copied, and as the pages were valid, never
+  // asked for. Compared here by hash, once per mark, and copied if it differs.
+  if (!length || start >= kBufferSize) return true;
+  length = std::min(length, kBufferSize - start);
+  const uint32_t page_end = ((start + (length - 1)) >> page_size_log2()) + 1;
+  marked_ranges_.clear();
+  uint32_t pages = 0;
+  for (uint32_t page = start >> page_size_log2(); page < page_end; ++page) {
+    const void* next = std::memchr(resolve_marked_.data() + page, 1, page_end - page);
+    if (!next) break;
+    page = uint32_t(static_cast<const uint8_t*>(next) - resolve_marked_.data());
+    if (!marked_ranges_.empty() && marked_ranges_.back().first + marked_ranges_.back().second == page) {
+      ++marked_ranges_.back().second;
+    } else {
+      marked_ranges_.emplace_back(page, 1);
+    }
+    ++pages;
+  }
+  if (!pages) return true;
+  const uint64_t uploaded = uploaded_bytes_;
+  if (!UploadRanges(marked_ranges_)) return false;
+  const uint32_t copied = uint32_t((uploaded_bytes_ - uploaded) >> page_size_log2());
+  marked_checked_ += pages;
+  marked_copied_ += copied;
+  if (copied && logged_marked_ < 32) {
+    ++logged_marked_;
+    REXLOG_INFO("[native_x_renderer] frame {}: {:#x}+{:#x} read where a resolve was: {} of {} pages were out of date in "
+                "the buffer, copied (D153){}", frame_, start, length, copied, pages,
+                logged_marked_ == 32 ? " (not logged again)" : "");
   }
   return true;
 }
@@ -529,6 +605,7 @@ void GuestMemory::ResolveWritten(uint32_t start, uint32_t length) {
     for (uint32_t page = start >> page_shift; page <= last >> page_shift; ++page) {
       Watch(page);
       page_writes_[page].watching = Watching::kAlways;
+      resolve_marked_[page] = 1;
     }
   }
   MakeRangeValid(start, length, true);
@@ -566,10 +643,11 @@ void GuestMemory::EndFrame() {
     }
     const uint32_t shift = 20 - page_size_log2();
     REXLOG_INFO("[native_x_renderer] guest memory buffer: frame {}: {} MB bound in {} binds ({:.1f} ms, max {:.2f}); "
-                "uploaded so far: textures only {} MB, other only {} MB, both {} MB",
+                "uploaded so far: textures only {} MB, other only {} MB, both {} MB; pages read where a resolve was: {} "
+                "checked, {} copied (D153)",
                 frame_, sparse_ ? sparse_->bytes >> 20 : kBufferSize >> 20, sparse_ ? sparse_->binds : 0,
                 sparse_ ? sparse_->bind_ms : 0.0, sparse_ ? sparse_->bind_max_ms : 0.0, textures >> shift,
-                other >> shift, both >> shift);
+                other >> shift, both >> shift, marked_checked_, marked_copied_);
   }
   ReadTraceCvar();
   unwatch_ = REXCVAR_GET(native_x_renderer_unwatch_rewritten);
@@ -663,6 +741,31 @@ void GuestMemory::AppendMirrored(uint32_t address, uint32_t size, std::vector<ui
     out.insert(out.end(), data, data + length);
     address += length;
   }
+}
+
+std::vector<uint8_t> GuestMemory::ReadMirror(uint32_t address, uint32_t size) {
+  std::vector<uint8_t> data;
+  if (!size || address >= kBufferSize || size > kBufferSize - address) return data;
+  BufferDesc desc;
+  desc.Name = "NativeXRenderer mirror readback";
+  desc.Size = size;
+  desc.Usage = USAGE_STAGING;
+  desc.BindFlags = BIND_NONE;
+  desc.CPUAccessFlags = CPU_ACCESS_READ;
+  RefCntAutoPtr<IBuffer> staging;
+  device_->CreateBuffer(desc, nullptr, &staging);
+  if (!staging) return data;
+  context_->CopyBuffer(buffer_, address, RESOURCE_STATE_TRANSITION_MODE_TRANSITION, staging, 0, size,
+                       RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+  in_read_state_ = false;
+  context_->WaitForIdle();
+  void* mapped = nullptr;
+  context_->MapBuffer(staging, MAP_READ, MAP_FLAG_DO_NOT_WAIT, mapped);
+  if (mapped) {
+    data.assign(static_cast<const uint8_t*>(mapped), static_cast<const uint8_t*>(mapped) + size);
+    context_->UnmapBuffer(staging, MAP_READ);
+  }
+  return data;
 }
 
 void GuestMemory::PrepareForRead(IDeviceContext* context) {

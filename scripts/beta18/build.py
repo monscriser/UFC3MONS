@@ -241,9 +241,57 @@ def load_recipe(path):
                 args[i] = prefix + recovered
     return args
 
+def rebuild_original_inputs(name, variant, link, output):
+    # The link recipes predate in-tree builds. Keep the platform-specific source
+    # for each inherited object, but build the app objects with the current flags.
+    windows = name == "win-original"
+    extension = variant["ext"]
+    archive = Path(os.environ["UFC3_CODEX_ARCHIVE"])
+    master = archive / "2026-10-20/de/work/master-update"
+    linux = archive / "2026-10-20/de/work/linux-update/pre"
+    r8 = archive / "2026-10-21/continue-o-projeto-ufc3mons-port-nativo/work/r8-input-lock"
+    present = Path(os.environ["UFC3_ORIGINAL_PRESENT_DIR"])
+    sdk = Path(os.environ["UFC3_SDK_BUILD_ROOT"]) / ("sdk-installed" if windows else "sdk-linux-installed")
+    edition_recipe = master / "logs" if windows else linux / "logs"
+    edition_app = master / "original" if windows else linux / "src-original"
+    sources = {
+        "ufc_r8_fixes" + extension: r8 / "src/ufc_r8_fixes.cpp",
+        "params" + extension: present / "ufc_present_params_p10.cpp",
+        ("model-helper" if windows else "ufc_offline_models") + extension: Path(SRC14) / "ufc_offline_models.cpp",
+        ("ufc_visual_fidelity.cpp" if windows else "ufc_visual_fidelity") + extension: Path(SRC14) / "ufc_visual_fidelity.cpp",
+        ("windowed_app_main_sdl.cpp" if windows else "windowed_app_main_sdl") + extension:
+            sdk / "share/rexglue/windowed_app_main_sdl.cpp",
+        ("original-rex_app" if windows else "rex_app") + extension: edition_app / "rex_app.cpp",
+    }
+    recipes = {
+        ("original-rex_app" if windows else "rex_app") + extension: edition_recipe / "original-rex_app.command.json",
+    }
+    if windows:
+        for unit in ("native_lock_check", "native_jmpbuf"):
+            sources[unit + ".cpp.obj"] = Path(SRC14) / (unit + ".cpp")
+        sources["original-68.obj"] = master / "original-generated/ufc3_recomp.68.cpp"
+        recipes["original-68.obj"] = master / "logs/original-generated68.command.json"
+    for object_name, source in sources.items():
+        old, = [arg for arg in link if Path(arg).name == object_name]
+        command = load_recipe(recipes.get(object_name, variant["main"]))
+        if object_name == "original-68.obj":
+            # Include the same preamble textually when using a newer compiler.
+            pch = command.index("-include-pch")
+            del command[pch - 1:pch + 3]
+        command[command.index("-c") + 1] = str(source)
+        target = f"{output}/{object_name}"
+        command[command.index("-o") + 1] = target
+        command.insert(1, "-I" + SRC14)
+        print(f"[{name}] compile inherited {source.name}")
+        run(command, variant["cwd"], f"{output}/{object_name}.log")
+        link = swap(link, old, target)
+    return link
+
 def build(name, control):
     v = V[name]; out = f"{P14}/build/{name}" + os.environ.get("UFC_OUT_SUFFIX", "") + ("-control" if control else "") + ("-medicao" if MEASURE else "") + ("-selectdiag" if os.environ.get("UFC_SELECT_PREVIEW_DIAG") == "1" else ""); os.makedirs(out, exist_ok=True)
     link = load_recipe(v["link"])
+    if "original" in name and not control:
+        link = rebuild_original_inputs(name, v, link, out)
     old_ui = next(a for a in link if a.endswith("ufc_launcher_ui" + v["ext"]))
     old_main = next(a for a in link if a.endswith("/main" + v["ext"]))
     exe_index = link.index("-o") + 1
@@ -286,6 +334,11 @@ def build(name, control):
             text = ('#include <rex/cvar.h>\n'
                     'REXCVAR_DEFINE_BOOL(ufc_local_test_saves, false, "Tests", '
                     '"Use saves next to the executable independently of input mode");\n' + text)
+        # 1.14: ReXApp::OnDestroy frees the window before the runtime, whose keyboard driver then detached from the freed
+        # window (0xC0000374 when the app ends without its window being closed). End the input drivers first.
+        shutdown = "  void OnShutdown() override {\n"
+        if text.count(shutdown) != 1: sys.exit(f"OnShutdown anchor not found once in {src}")
+        text = text.replace(shutdown, shutdown + "    if (runtime() && runtime()->input_system()) runtime()->input_system()->Shutdown();\n")
         # BETA 1.8: in-game quit panel (app/common/ufc_quit_panel.cpp): F4, or Back + Start held 1 s.
         for old, new in QUIT_PATCHES:
             if text.count(old) != 1: sys.exit(f"quit panel anchor not found once in {src}: {old[:40]}")
@@ -474,7 +527,7 @@ def build(name, control):
     print(f"[{name}] {sha(out + '/' + v['exe'])} {out}/{v['exe']}")
 
 def frontdoor(platform=None):
-    out = f"{P14}/build/frontdoor"; os.makedirs(out, exist_ok=True)
+    out = f"{P14}/build/frontdoor{os.environ.get('UFC_FRONTDOOR_SUFFIX', '')}"; os.makedirs(out, exist_ok=True)
     for plat, exe in (("windows", "UFC3.exe"), ("linux", "UFC3")):
         if platform and plat != platform:
             continue

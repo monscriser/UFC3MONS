@@ -31,6 +31,7 @@
 #include <cmath>
 #include <chrono>
 #include <cstring>
+#include <unordered_map>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -673,6 +674,16 @@ void DrawPath::Draw(const StateTracker::Program& vertex_program, const StateTrac
         inline_data += fmt::format(" p{}=({:.4g} {:.4g} {:.4g} {:.4g})", c, v[0], v[1], v[2], v[3]);
       }
     }
+    // The vertex shader's float constants out of any sensible range (a character's bones are in c0-c255).
+    uint32_t wild = 0;
+    for (uint32_t c = 0; c < 256; ++c) {
+      float v[4];
+      for (uint32_t i = 0; i < 4; ++i) v[i] = regs.Get<float>(rg::XE_GPU_REG_SHADER_CONSTANT_000_X + 4 * c + i);
+      bool sensible = true;
+      for (float f : v) sensible &= std::abs(f) < 20000.0f;  // false for NaN too
+      if (!sensible && ++wild <= 6) inline_data += fmt::format(" wild c{}=({:.4g} {:.4g} {:.4g} {:.4g})", c, v[0], v[1], v[2], v[3]);
+    }
+    if (wild) inline_data += fmt::format(" wild total {}", wild);
     for (uint32_t slot : {0u, 93u, 94u, 95u}) {
       xenos::xe_gpu_vertex_fetch_t vf = regs.GetVertexFetch(slot);
       if (!VertexFetchUsable(vf) || !vf.size || vf.size > 0x40000) continue;
@@ -680,6 +691,28 @@ void DrawPath::Draw(const StateTracker::Program& vertex_program, const StateTrac
       uint32_t hash = 2166136261u;
       for (uint32_t i = 0; i < (vf.size << 2); ++i) hash = (hash ^ p[i]) * 16777619u;
       inline_data += fmt::format(" vh{}={:08x}", slot, hash);
+      // The largest number in it (wrong bones stand out), and whether the GPU's mirror holds the same bytes.
+      float largest = 0.0f;
+      for (uint32_t i = 0; i < vf.size; ++i) {
+        uint32_t word;
+        std::memcpy(&word, p + 4 * i, 4);
+        word = rex::byte_swap(word);
+        float f;
+        std::memcpy(&f, &word, 4);
+        if (!(std::abs(f) <= largest)) largest = std::abs(f);
+      }
+      // Each read waits for the GPU: once per frame and stream, the static ones (slot 95) only.
+      static std::unordered_map<uint32_t, uint32_t> checked;
+      std::vector<uint8_t> mirror;
+      if (uint32_t& frame = checked[vf.address]; slot == 95 && frame != TraceFrame()) {
+        frame = TraceFrame();
+        mirror = memory_->ReadMirror(vf.address << 2, vf.size << 2);
+        TargetsChanged();
+      }
+      uint32_t differing = 0;
+      for (uint32_t i = 0; i < mirror.size(); ++i) differing += mirror[i] != p[i];
+      inline_data += fmt::format("({:#x}+{:#x} max {:.4g}{})", vf.address << 2, vf.size << 2, largest,
+                                 mirror.empty() ? "" : differing ? fmt::format(" MIRROR DIFFERS in {} bytes", differing) : "");
     }
     // The viewport (PA_CL_VPORT_*) and window offset the draw sets.
     std::string viewport = fmt::format(
@@ -1226,6 +1259,12 @@ bool DrawPath::DrawInternal(const StateTracker::Program& vertex_program, const S
       memory_->RequestRange(fetch.address << 2, fetch.size << 2);
       if (object_motion_on_) vertex_ranges_.push_back({i * 32 + bit, uint32_t(fetch.address) << 2, uint32_t(fetch.size) << 2});
     }
+  }
+  // Indices read from the buffer: the primitive processor requested them through the SDK's class (D153).
+  if (primitives.index_buffer_type == rg::PrimitiveProcessor::ProcessedIndexBufferType::kGuestDMA ||
+      primitives.index_buffer_type == rg::PrimitiveProcessor::ProcessedIndexBufferType::kHostBuiltinForDMA) {
+    const bool wide = regs.Get<reg::VGT_DRAW_INITIATOR>().index_size == xenos::IndexFormat::kInt32;
+    memory_->CheckResolveMarked(primitives.guest_index_base, primitives.guest_draw_vertex_count << (wide ? 2 : 1));
   }
   if (pipeline->memexport) {
     // The shader may touch only part of a stream. Readback copies the whole declared range,
@@ -2290,7 +2329,7 @@ void DrawPath::ReadBackMemExport(IDeviceContext* context, const HostTarget* colo
       if (access == rex::memory::PageAccess::kNoAccess) {
         skipped += chunk;
       } else {
-        std::memcpy(host + done, source + done, chunk);
+        skipped += GuestMemory::WriteAccessible(host + done, source + done, chunk);
       }
       done += chunk;
     }

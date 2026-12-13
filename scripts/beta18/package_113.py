@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Prepares the private 1.13 Windows ZIP or Linux AppImage folder. Nothing is published or sent anywhere.
+"""Prepares the private 1.13+ Windows ZIP or Linux AppImage folder. Nothing is published or sent anywhere.
 
-usage: package_113.py windows|linux --baseline 1.9_PACKAGE --reborn EXE --original EXE --plugin LIB --output PATH
+usage: package_113.py windows|linux --baseline 1.9_PACKAGE --reborn EXE --original EXE --plugin LIB --runtime LIB --output PATH
                       [--reborn-avx2 EXE --original-avx2 EXE]
                       [--vendors FOLDER] [--python-zip ZIP --python-sha256 SHA]
-The 1.9 package supplies what did not change (runtime, Legacy renderer, Steam art, entry programs). On Linux, run it in
+The baseline (1.9 or later) supplies what did not change (Legacy renderer, Steam art, entry programs). The runtime
+library never comes from it: only the builds in RUNTIMES are accepted. On Linux, run it in
 WSL with squashfs-tools. The ZIP keeps `data/update-runtime` out when --python-zip is missing, and says so.
 """
 from __future__ import annotations
@@ -24,6 +25,7 @@ import stage_updater as stage
 
 ASSETS = REPO / "source/app/common/assets"
 FRONTDOOR = REPO / "build-tree/build/frontdoor"
+PROFILE = Path(__file__).resolve().parent / "recomplauncher.json"  # at the package's root, never the baseline's
 RENDERER = Path("E:/UFC3-RexGlue-Lab/sources/nxr-ufc3") if sys.platform == "win32" else Path("/mnt/e/UFC3-RexGlue-Lab/sources/nxr-ufc3")
 VENDORS = {  # library and its licence, in the vendors folder
     "fidelityfx-1.1.4/amd_fidelityfx_vk.dll": RENDERER / "thirdparty/ffx_api/LICENSE.txt",
@@ -35,7 +37,22 @@ LINUX_VENDORS = {  # FidelityFX built from AMD's source for Linux (E:/UFC3-RexGl
     "ffx-linux/libamd_fidelityfx_vk.so": RENDERER / "thirdparty/ffx_api/LICENSE.txt",
 }
 STRIP = "/root/ht/llvm-mingw/bin/llvm-strip"
+# 1.14: every package up to the first 1.14 candidate took librexruntime from the 1.9 one, without the InputSystem mutex
+# (sdk-native 6c987fd): heap corruption after some fights (0xC0000374, issues #36 to #39). Only these builds go in a
+# package (runtime-control.py PLATFORM --input-lock); a new build needs test_input_race.cpp to pass before it is added.
+RUNTIMES = {
+    "windows": "34f2e2977b61ce45a215f591b8fb6f01e18f24c39c4d551cd89e07ec1566e56a",
+    "linux": "295e3cf2b76a2021652b0ca002dbeacb5bd41e61f397e0271a6c78876b68b00b",
+}
 APPIMAGE_RUNTIME = 944632  # bytes before the squashfs of the 1.9 AppImage
+
+
+def check_runtime(path: Path, platform: str) -> None:
+    if not path.is_file():
+        sys.exit(f"missing: {path}")
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    if digest != RUNTIMES[platform]:
+        sys.exit(f"{path} is not the {platform} runtime with the input fix (SHA-256 {digest}): see RUNTIMES")
 
 
 def contents(args, windows: bool) -> dict[str, Path]:
@@ -44,6 +61,7 @@ def contents(args, windows: bool) -> dict[str, Path]:
         "ufc3-launcher-l1" + (".exe" if windows else ""): args.reborn,
         "ufc3-original-v48" + (".exe" if windows else ""): args.original,
         "rexgpu-native.dll" if windows else "librexgpu-native.so": args.plugin,
+        "librexruntime.dll" if windows else "librexruntime.so": args.runtime,
         # 1.13 AVX2: the x86-64-v3 builds the launcher runs on processors that have it (ufc_session.h GameExecutable).
         **({"ufc3-launcher-l1-avx2" + (".exe" if windows else ""): args.reborn_avx2} if args.reborn_avx2 else {}),
         **({"ufc3-original-v48-avx2" + (".exe" if windows else ""): args.original_avx2} if args.original_avx2 else {}),
@@ -96,7 +114,7 @@ def copy_into(data: Path, files: dict[str, Path]) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("platform", choices=("windows", "linux"))
-    for name in ("baseline", "reborn", "original", "plugin", "output"):
+    for name in ("baseline", "reborn", "original", "plugin", "runtime", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--vendors", type=Path)
     parser.add_argument("--reborn-avx2", type=Path)
@@ -115,6 +133,7 @@ def main() -> None:
     newest = max(p.stat().st_mtime for p in common.iterdir() if p.suffix in (".h", ".cpp"))
     if not door.is_file() or door.stat().st_mtime < newest:
         sys.exit(f"{door} is missing or older than {common}: rebuild it (build.py frontdoor-{args.platform})")
+    check_runtime(args.runtime, args.platform)
     files = contents(args, windows)
     with tempfile.TemporaryDirectory(prefix="ufc3-package-", dir=args.output.parent) as work:
         root = Path(work) / "package"
@@ -123,6 +142,7 @@ def main() -> None:
                 archive.extractall(root)
             for name in ("UFC3.exe", "Launcher-Config.exe"):
                 shutil.copyfile(FRONTDOOR / "UFC3.exe", root / name)
+            shutil.copyfile(PROFILE, root / PROFILE.name)
             copy_into(root / "data", files)
             finish_programs(root)
             if args.python_zip:
@@ -140,6 +160,7 @@ def main() -> None:
             subprocess.run(["unsquashfs", "-no-progress", "-o", str(APPIMAGE_RUNTIME), "-d", root, args.baseline],
                            check=True, stdout=subprocess.DEVNULL)
             shutil.copy(FRONTDOOR / "UFC3", root / "usr/bin/UFC3")
+            shutil.copyfile(PROFILE, root / PROFILE.name)
             copy_into(root / "usr/bin/data", files)
             for name in ("ufc3-launcher-l1", "ufc3-original-v48"):
                 (root / "usr/bin/data" / name).chmod(0o755)

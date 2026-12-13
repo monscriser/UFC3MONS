@@ -35,6 +35,7 @@ REXCVAR_DEFINE_STRING(ufc_test_input_file, "", "Tests", "Isolated functional tes
 REXCVAR_DEFINE_BOOL(ufc_test_input_trace, false, "Tests", "Log each game pad read around test pad commands");
 REXCVAR_DEFINE_BOOL(ufc_switch_controller, false, "Input", "Nintendo Switch controller: A (right) confirms and B (below) goes back in menus");
 extern "C" void __real___imp__XamInputGetState(PPCContext&,uint8_t*);
+void UfcInputLockedCall(void(*)(PPCContext&,uint8_t*),PPCContext&,uint8_t*,const char*);  // ufc_r8_fixes.cpp
 bool UfcQuitPanelObservePad(uint16_t buttons);  // ufc_quit_panel.cpp: true = the game must see a released pad
 void UfcMenuTest(int seconds,const char* keys);
 #include <cstring>
@@ -66,7 +67,8 @@ bool UfcMouseMotionWatch(void*, SDL_Event* event) {
 bool UfcNativeRequestCapture(const char* path, uint32_t count);  // ufc_native_hooks.cpp (false without Native)
 extern "C" void __wrap___imp__XamInputGetState(PPCContext& ctx,uint8_t* base) {
  const auto user=ctx.r3.u32,flags=ctx.r4.u32,ptr=ctx.r5.u32;
- __real___imp__XamInputGetState(ctx,base);
+ // Same lock as the other XamInput calls. 1.10 to 1.13 read the pad without it: heap corruption (0xC0000374, #36-#39).
+ UfcInputLockedCall(__real___imp__XamInputGetState,ctx,base,"GetState");
  if(user<4&&ptr&&ctx.r3.u32==0){uint16_t pad;std::memcpy(&pad,base+ptr+4,2);pad=__builtin_bswap16(ufc::SwitchButtons(__builtin_bswap16(pad),user));std::memcpy(base+ptr+4,&pad,2);}
  if(user==0&&ptr&&ctx.r3.u32==0){uint16_t pad;std::memcpy(&pad,base+ptr+4,2);if(UfcQuitPanelObservePad(__builtin_bswap16(pad)))std::memset(base+ptr+4,0,12);}  // Ally: quit panel input
  static const bool mouse=rex::cvar::GetFlagByName("mnk_mouse")=="true";

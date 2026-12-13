@@ -617,6 +617,10 @@ bool GuestTextures::LoadTextureDataFromResidentMemoryImpl(Texture& texture, bool
                 host_texture.mips_hash.value_or(0), !load_base && !load_mips ? "unchanged, not loaded" : "loaded");
   }
   if (load_base || load_mips) {
+    if ((load_base && !memory_.CheckResolveMarked(key.base_page << 12, host_texture.GetGuestBaseSize())) ||
+        (load_mips && !memory_.CheckResolveMarked(key.mip_page << 12, host_texture.GetGuestMipsSize()))) {
+      return false;
+    }
     if (!LoadFromMemory(host_texture, load_base, load_mips)) return false;
     if (load_base && TraceOverlaps(key.base_page << 12, host_texture.GetGuestBaseSize())) {
       // Diagnostic: what the mirror holds for the texture now, page by page against guest memory.

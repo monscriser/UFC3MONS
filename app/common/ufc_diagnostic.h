@@ -2,6 +2,7 @@
 
 #include "ufc_library.h"
 #include <cctype>
+#include <regex>
 
 namespace ufc::diagnostic {
 using Entry = std::pair<std::string, std::string>;
@@ -27,14 +28,30 @@ inline std::string Tail(const fs::path& file) {
 // Log messages may contain arbitrary paths, command lines, URLs and credentials.
 // Emit known categories and counts instead of copying free-form messages.
 inline std::string LogSummary(std::string_view text) {
-  std::array<std::pair<std::string_view, int>, 7> events = {{
+  std::array<std::pair<std::string_view, int>, 8> events = {{
       {"vulkan", 0}, {"device lost", 0}, {"vk_error", 0}, {"fatal", 0},
       {"exception", 0}, {"error", 0}, {"warning", 0},
+      {"physicalheap::alloc unable to alloc physical memory in parent heap", 0},
   }};
+  static const std::regex crash_location(
+      R"(((code=0x[0-9A-Fa-f]{8})|(frame=([1-9]|1[0-6]))) module=[A-Za-z0-9_.-]{1,64} offset=0x[0-9A-Fa-f]{1,16})");
+  constexpr std::string_view crash_tag = "[ufc-crash-export] ";
+  std::string crash;
+  size_t crash_records = 0;
   size_t lines = 0;
   while (!text.empty()) {
     const auto end = text.find('\n');
     std::string line(text.substr(0, end));
+    if (crash_records < 17) {
+      const auto marker = line.find(crash_tag);
+      if (marker != line.npos) {
+        const auto record = Trim(line.substr(marker + crash_tag.size()));
+        if (std::regex_match(record, crash_location)) {
+          crash += "crash_" + record + '\n';
+          ++crash_records;
+        }
+      }
+    }
     for (auto& c : line) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     for (auto& [name, count] : events) if (line.find(name) != std::string::npos) ++count;
     ++lines;
@@ -43,7 +60,7 @@ inline std::string LogSummary(std::string_view text) {
   }
   auto result = "sampled_lines=" + std::to_string(lines) + "\n";
   for (const auto& [name, count] : events) result += std::string(name) + '=' + std::to_string(count) + '\n';
-  return result;
+  return result + crash;
 }
 
 inline bool Numeric(std::string_view value) {

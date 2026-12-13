@@ -12,10 +12,12 @@
 **UFC3MONS** es un proyecto experimental y no oficial que ejecuta UFC Undisputed 3 de forma nativa en PC, en Windows y Linux. Usa
 recompilación estática con ReXGlue y, desde la 1.13, un renderizador Vulkan nativo (basado en NativeXRenderer) por defecto.
 
+> **La versión 1.14** ya está disponible: corrige el cierre tras algunas peleas que se reportó en la 1.13.
+>
 > **La versión 1.13** es la mayor actualización desde el inicio del proyecto: renderizador Vulkan Native, FXAA/SMAA/MSAA, FSR 3.1,
 > DLSS y XeSS, generación de fotogramas, texturas HD opcionales, carga de la pelea en el Modo Carrera un 42 % más rápida, un
 > launcher nuevo, copias de seguridad de la partida y actualizaciones dentro del launcher. Reúne el trabajo interno de las
-> versiones 1.10, 1.11 y 1.12. [Lee las notas de la 1.13](https://github.com/monscriser/UFC3MONS/releases). Los archivos del juego
+> versiones 1.10, 1.11 y 1.12. [Lee las notas de las versiones](https://github.com/monscriser/UFC3MONS/releases). Los archivos del juego
 > no están incluidos: necesitas tu propia copia.
 
 [Ver el código](https://github.com/monscriser/UFC3MONS/tree/main/app) · [Releases](https://github.com/monscriser/UFC3MONS/releases) · [Sitio del proyecto](https://monscriser.github.io/UFC3MONS/) · [Informar un problema](https://github.com/monscriser/UFC3MONS/issues)
@@ -108,6 +110,7 @@ Si al procesador le falta una instrucción necesaria, el launcher lo avisa antes
 1.11 ── carga de la pelea −42 % · menos tirones antes y durante la pelea · cierres del Modo Carrera de la 1.9 corregidos · PGO
 1.12 ── catálogo de shaders · prioridad de hilos · texturas HD · cierre del menú de pausa corregido · Native por defecto
 1.13 ── FXAA/SMAA/MSAA · FSR 3.1/DLSS/XeSS · generación de fotogramas · launcher nuevo · copias de partida · actualización en el launcher
+1.14 ── estabilidad: cierre tras algunas peleas corregido · formas tras las peleas de PRIDE corregidas · contador de FPS desactivado por defecto
 ```
 
 La 1.10, la 1.11 y la 1.12 fueron internas y se publican juntas como 1.13. Las notas detalladas con mediciones, y la historia desde
@@ -216,7 +219,7 @@ Una compilación limpia aún requiere un SDK compatible, el código generado a p
 | `app/variants/` | Archivos de integración por plataforma y edición |
 | `app/fixes/` | Correcciones de entrada/presentación y muestreadores de diagnóstico opcionales |
 | `sdk-modified/` | Cambios en la GPU/runtime y cabeceras de apoyo |
-| `renderer/nxr-ufc3/` | Renderizador Vulkan Native (NativeXRenderer, MIT) tal como salió en la 1.13; cambios en `docs/decisions.md` |
+| `renderer/nxr-ufc3/` | Renderizador Vulkan Native (NativeXRenderer, MIT) tal como salió en la 1.14; cambios en `docs/decisions.md` |
 | `scripts/` | Scripts de parche, compilación, empaquetado y medición (rutas locales) |
 | `docs/` | Estado del desarrollo, dependencias, notas de versión, capturas y gráficos |
 | `LICENSES/` | Licencias de terceros incluidas |
@@ -234,7 +237,7 @@ Una compilación limpia aún requiere un SDK compatible, el código generado a p
 
 ## Informar problemas y contribuir
 
-Abre una [issue](https://github.com/monscriser/UFC3MONS/issues) con la versión (por ejemplo 1.13), la edición Original/Reborn, el
+Abre una [issue](https://github.com/monscriser/UFC3MONS/issues) con la versión (por ejemplo 1.14), la edición Original/Reborn, el
 renderizador (Native o Legacy), el sistema, CPU, GPU, controlador, escena, modo de juego, los pasos para reproducirlo y los ajustes de
 pantalla. La pestaña **Diagnóstico** exporta un ZIP con los registros; activa **Guardar registros (logs)** antes, juega y después
 expórtalo. Las capturas ayudan, siempre que no tengan información personal.

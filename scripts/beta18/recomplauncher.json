@@ -333,7 +333,7 @@
         }
       ],
       "defaults": {
-        "Launcher/fps": "1"
+        "Launcher/fps": "0"
       }
     },
     {
@@ -747,7 +747,7 @@
           }
         },
         {
-          "label": "English",
+          "label": "Português (Brasil)",
           "set": {
             "Launcher/game_language": "1"
           }
@@ -775,10 +775,16 @@
           "set": {
             "Launcher/game_language": "5"
           }
+        },
+        {
+          "label": "Same as your PC",
+          "set": {
+            "Launcher/game_language": "6"
+          }
         }
       ],
       "defaults": {
-        "Launcher/game_language": "1"
+        "Launcher/game_language": "6"
       }
     },
     {

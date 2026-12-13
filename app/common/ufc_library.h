@@ -174,8 +174,33 @@ inline constexpr std::array<const char*,24> BindDefaults={"Semicolon,Space","Quo
 // Launcher interface language (item 7). Game language is a separate setting.
 inline bool& UiEnglish(){static bool value=false;return value;}
 inline const char* T(const char* pt,const char* en){return UiEnglish()?en:pt;}
+inline constexpr int AutomaticGameLanguage = 6;
+inline constexpr std::array<std::string_view, AutomaticGameLanguage> GameLanguageCodes = {
+ "en", "pt", "es", "fr", "it", "de"
+};
+inline int ResolveGameLanguage(int preference, std::string_view system_language) {
+ if (preference >= 0 && preference < AutomaticGameLanguage) return preference;
+ system_language = system_language.substr(0, system_language.find_first_of("-_.@:"));
+ for (size_t i = 0; i < GameLanguageCodes.size(); ++i)
+  if (GameLanguageCodes[i] == system_language) return static_cast<int>(i);
+ return 0;
+}
+inline int EffectiveGameLanguage(int preference) {
+ if (preference != AutomaticGameLanguage) return ResolveGameLanguage(preference, {});
+#ifdef _WIN32
+ char language[16]{};
+ GetLocaleInfoA(MAKELCID(GetUserDefaultUILanguage(), SORT_DEFAULT), LOCALE_SISO639LANGNAME,
+                language, static_cast<int>(std::size(language)));
+ return ResolveGameLanguage(preference, language);
+#else
+ for (const char* key : {"LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"})
+  if (const auto* language = std::getenv(key); language && *language)
+   return ResolveGameLanguage(preference, language);
+ return 0;
+#endif
+}
 struct Settings{
- bool fullscreen=true,fps=true,keyboard=true,mouse=true,vsync=true,write_logs=false,full_training_rewards=false,full_technique_rewards=false,max_skill_training=false,multi_skill_training=false,double_creds=false,early_submit=true,memory_watch_blocks=true,gpu_timing_diag=false,gym_layout_fix=true,performance_diag=false,diagnostics=false,async_shaders=false,fsr1=false,steady_skin_light=false,trophy_notice=true,trophy_sound=true,trophy_xbox=false;int output=0,game_language=1,ui_language=0,launcher_background=0,texture_filter=3,present_mode=0;float sensitivity=1.f;
+ bool fullscreen=true,fps=false,keyboard=true,mouse=true,vsync=true,write_logs=false,full_training_rewards=false,full_technique_rewards=false,max_skill_training=false,multi_skill_training=false,double_creds=false,early_submit=true,memory_watch_blocks=true,gpu_timing_diag=false,gym_layout_fix=true,performance_diag=false,diagnostics=false,async_shaders=false,fsr1=false,steady_skin_light=false,trophy_notice=true,trophy_sound=true,trophy_xbox=false;int output=0,game_language=AutomaticGameLanguage,ui_language=0,launcher_background=0,texture_filter=3,present_mode=0;float sensitivity=1.f;
  bool moved_to_native=false;  // this load replaced a saved Vulkan Legacy: tell the player once
  int renderer=1,native_internal=1,native_present_mode=0,antialiasing=2,upscaling=0,frame_generation=0,generation_by=0,shadows=0,button_icons=0;
  bool native_fsr1=false,native_fullscreen=true,exclusive_fullscreen=false;
@@ -310,7 +335,7 @@ struct Settings{
   {"performance_diag", &Settings::performance_diag, false}, {"diagnostics", &Settings::diagnostics, false},
  };
  static constexpr struct IntField { const char* key; int Settings::*member; int maximum; } IntFields[] = {
-  {"output", &Settings::output, 3}, {"game_language", &Settings::game_language, 5},
+  {"output", &Settings::output, 3}, {"game_language", &Settings::game_language, AutomaticGameLanguage},
   {"ui_language", &Settings::ui_language, 1}, {"launcher_background", &Settings::launcher_background, 2}, {"texture_filter", &Settings::texture_filter, 5}, {"antialiasing", &Settings::antialiasing, 7}, {"shadows", &Settings::shadows, 2}, {"upscaling", &Settings::upscaling, 4}, {"frame_generation", &Settings::frame_generation, 2}, {"generation_by", &Settings::generation_by, 1}, {"button_icons", &Settings::button_icons, 4},
   {"present_mode", &Settings::present_mode, 2},
   {"native_internal", &Settings::native_internal, 5}, {"native_present_mode", &Settings::native_present_mode, 2},

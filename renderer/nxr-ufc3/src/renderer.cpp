@@ -1049,6 +1049,7 @@ void ExecuteDraw(const Command& c) {
                     &g_dump_crop[2], &g_dump_crop[3]);
       }
       DumpTexture(targets[0]->texture, 0, 0, path, false);
+      g_draw->TargetsChanged();  // the copy unbound the depth: the next draws drew over nearer ones
       g_dump_step = 1;
       g_dump_crop[2] = g_dump_crop[3] = 0;
     }

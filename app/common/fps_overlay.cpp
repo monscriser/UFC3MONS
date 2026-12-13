@@ -12,7 +12,7 @@ REXCVAR_DEFINE_INT32(ufc_fps_limit,60,"Display","Guest submission ceiling: 60, 1
 #include <string>
 #include <imgui.h>
 
-REXCVAR_DEFINE_BOOL(ufc_show_fps, true, "Display", "Show UFC guest swap FPS");
+REXCVAR_DEFINE_BOOL(ufc_show_fps, false, "Display", "Show UFC guest swap FPS");
 REXCVAR_DEFINE_BOOL(ufc_swap_cadence_diagnostics, false, "Tests",
                     "Log time outside and inside each guest swap in one-second windows");
 // 1.11: the match load advances one step per guest frame (about 630 frames: 10.5 s at 60 FPS, 5.2 s

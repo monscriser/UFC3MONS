@@ -38,6 +38,75 @@
       "{input:game}"
     ]
   },
+  "prepare": {
+    "program": [
+      "UFC3.exe",
+      "UFC3MONS-Linux-x86_64.AppImage"
+    ],
+    "args": [
+      "--prepare",
+      "--game",
+      "{input:game}"
+    ],
+    "label": "Validating copy and precompiling shaders",
+    "done": [
+      "{data}/config/prepared.ok"
+    ]
+  },
+  "folders": {
+    "mods": [
+      {
+        "path": "{install}/mods",
+        "if": "{install}/mods"
+      },
+      {
+        "path": "{data}/reborn/mods",
+        "if": "{data}/reborn"
+      },
+      {
+        "path": "{data}/original/mods",
+        "if": "{data}/original"
+      },
+      {
+        "path": "{data}/original-iso/mods",
+        "if": "{data}/original-iso"
+      },
+      {
+        "path": "{install}/mods"
+      }
+    ],
+    "logs": [
+      {
+        "path": "{data}/reborn/logs",
+        "if": "{data}/reborn"
+      },
+      {
+        "path": "{data}/original/logs",
+        "if": "{data}/original"
+      },
+      {
+        "path": "{data}/original-iso/logs",
+        "if": "{data}/original-iso"
+      }
+    ]
+  },
+  "actions": [
+    {
+      "id": "mods",
+      "label": "Open Mods Folder",
+      "help": "Place DAT/ fighter mods or Hedge Mod Manager (mod.ini) mods here. Saves and original game files are never modified.",
+      "open": "mods"
+    },
+    {
+      "id": "logs",
+      "label": "Open Logs Folder",
+      "open": "logs"
+    }
+  ],
+  "exit_codes": {
+    "0": "ok",
+    "86": "Vulkan Native could not initialize on this graphics card or driver. Switch Renderer to Vulkan Legacy in Settings and try again."
+  },
   "config": [
     {
       "id": "main",
@@ -218,6 +287,62 @@
       ],
       "defaults": {
         "Launcher/native_internal": "1"
+      },
+      "when": {
+        "Launcher/renderer": "native"
+      }
+    },
+    {
+      "id": "native_aspect_ratio",
+      "label": "Aspect ratio",
+      "help": "Automatic detects your screen aspect ratio on launch. 16:9 keeps the original framing; wider ratios show more of the arena without stretching fighters.",
+      "group": "Video",
+      "choices": [
+        {
+          "label": "Automatic (default)",
+          "set": {
+            "Launcher/native_aspect_ratio": "1"
+          }
+        },
+        {
+          "label": "16:9",
+          "set": {
+            "Launcher/native_aspect_ratio": "0"
+          }
+        },
+        {
+          "label": "16:10",
+          "set": {
+            "Launcher/native_aspect_ratio": "2"
+          }
+        },
+        {
+          "label": "21:9",
+          "set": {
+            "Launcher/native_aspect_ratio": "3"
+          }
+        },
+        {
+          "label": "32:9",
+          "set": {
+            "Launcher/native_aspect_ratio": "4"
+          }
+        },
+        {
+          "label": "4:3",
+          "set": {
+            "Launcher/native_aspect_ratio": "5"
+          }
+        },
+        {
+          "label": "5:4",
+          "set": {
+            "Launcher/native_aspect_ratio": "6"
+          }
+        }
+      ],
+      "defaults": {
+        "Launcher/native_aspect_ratio": "1"
       },
       "when": {
         "Launcher/renderer": "native"
@@ -1228,6 +1353,7 @@
   ],
   "saves": [
     "{data}/reborn/user",
-    "{data}/original/user"
+    "{data}/original/user",
+    "{data}/original-iso/user"
   ]
 }

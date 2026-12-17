@@ -115,6 +115,12 @@ class DrawPath {
   const std::vector<uint32_t>& point_sampled() const { return point_sampled_; }
   // The next draws are a 2D layer kept at the game's aspect ratio (native_x_renderer::SetGameAspectBox, D43).
   void SetAspectBox(bool on) { aspect_box_ = on; }
+  void ResetWideScene() {
+    prev_frame_vs_portraits_ = (frame_3d_draw_count_ >= 10);
+    frame_3d_draw_count_ = 0;
+    frame_menu_picture_count_ = 0;
+  }
+  bool frame_has_3d_scene() const { return frame_3d_draw_count_ >= 32; }
   // The next draws are the main 3D view's (D47): those into targets of this guest size are shifted by the
   // jitter, in host pixels.
   // The depth range of the last jittered draw's viewport (z of the near plane, of the far plane): reversed
@@ -243,6 +249,9 @@ class DrawPath {
   rex::graphics::RegisterFile* registers_ = nullptr;
   RenderScale scale_;  // D37
   bool aspect_box_ = false;  // D43
+  uint32_t frame_3d_draw_count_ = 0;  // D158: count of full-width 3D scene draws this frame (menus have <32, fights have >100)
+  uint32_t frame_menu_picture_count_ = 0;  // D158: menu/VS 3D fighter composites (prevents cover-zoom cropping UFC top logo)
+  bool prev_frame_vs_portraits_ = false;
   std::vector<uint32_t> point_sampled_;  // UFC3MONS: see point_sampled()
   bool wait_for_pipelines_ = false;  // D101
   bool steady_pass_ = false;         // D126

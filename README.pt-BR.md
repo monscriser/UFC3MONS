@@ -1,6 +1,6 @@
 # UFC UNDISPUTED 3 - UFC3MONS RECOMP
 
-<!-- PRÉVIA LOCAL da 1.13 (11/12/2026). Conferir "Estrutura do repositório" e os links de docs contra o repositório na hora de publicar. Nada publicado. -->
+<!-- UFC3MONS 1.15 — Pronto para revisão (ainda não publicado). -->
 
 [English](README.md) · **Português (Brasil)** · [Español](README.es.md)
 
@@ -33,21 +33,43 @@ recompilação estática com o ReXGlue e, desde a 1.13, um renderizador Vulkan n
 <p align="center"><sub>Launcher (Windows) · entrada na Carreira do Reborn · notícias da Carreira em português · criação de lutador no Reborn.
 Capturas do jogo: 1.13, Vulkan Native, 1280×720, SMAA.</sub></p>
 
+## Novidades da 1.15 em imagens
+
+<p align="center">
+  <img src="docs/img/1.15/reborn-32x9-title-hd.jpg" width="100%" alt="UFC3MONS 1.15 — Tela inicial Reborn em 32:9 (3840x1080) BC7 HD">
+</p>
+<p align="center">
+  <img src="docs/img/1.15/reborn-32x9-fight.jpg" width="100%" alt="UFC3MONS 1.15 — Luta Reborn em 32:9 (3840x1080) Hor+ nativo">
+</p>
+<p align="center">
+  <img src="docs/img/1.15/reborn-21x9-fight.jpg" width="49%" alt="UFC3MONS 1.15 — Luta Reborn em 21:9 (2520x1080) Hor+ com sombras limpas">
+  <img src="docs/img/1.15/reborn-4x3-fight.jpg" width="49%" alt="UFC3MONS 1.15 — Luta Reborn em 4:3 Vert+ com lutadores 1:1 e HUD ajustado">
+</p>
+<p align="center">
+  <img src="docs/img/1.15/reborn-32x9-select.jpg" width="49%" alt="UFC3MONS 1.15 — Seleção de lutadores em 32:9 com degradês contínuos e ícones alinhados">
+  <img src="docs/img/1.15/original-32x9-fight.jpg" width="49%" alt="UFC3MONS 1.15 — Edição Original em 32:9 Hor+">
+</p>
+<p align="center">
+  <img src="docs/img/1.15/career-title-prefight.jpg" width="49%" alt="UFC3MONS 1.15 — Cartão pré-luta da Carreira com título real de campeão">
+  <img src="docs/img/1.15/career-hd-banners-before-after.jpg" width="49%" alt="UFC3MONS 1.15 — Pacote HD v5: antes e depois dos 89 novos banners da Carreira">
+</p>
+<p align="center"><sub>1.15 em Vulkan Native: tela inicial 32:9 BC7 HD · luta 32:9 Hor+ · 21:9 Hor+ e 4:3 Vert+ · seleção 32:9 e edição Original · título de campeão na Carreira e banners HD v5.</sub></p>
+
 ## UFC Undisputed 3 no PC: visão rápida
 
 | Recurso | Situação / detalhes |
 | --- | --- |
 | Windows | Carreira e Exibição do Reborn jogáveis; Original jogável |
 | Linux | AppImage que se atualiza e mantém o nome do arquivo; FSR 3.1 e geração de quadros; ROG Ally / Steam Deck |
-| Gráficos | Vulkan Native (padrão) ou Legacy; resolução interna de 540p a 2160p; FXAA, SMAA, MSAA; FSR 1, FSR 3.1, DLSS, XeSS |
+| Gráficos | Vulkan Native (padrão) ou Legacy; **Proporções Dinâmicas / Ultrawide *(experimental — relate bugs nas Issues)*** (Automático, 16:9, 16:10, 21:9, 32:9, 4:3, 5:4, Personalizada); 540p–2160p; FXAA, SMAA, MSAA; FSR 1/3.1, DLSS, XeSS |
 | Geração de quadros | AMD FSR 3.1 e NVIDIA DLSS, 30→60 e 60→120, desligada por padrão |
-| Texturas HD | Pacote opcional de 2.782 texturas, baixado, conferido e instalado pelo launcher |
+| Texturas HD | Pacote opcional **v5 (2.905 texturas, +89 banners da Carreira)** salvo ao lado do jogo, baixado e atualizado pelo launcher |
 | Shaders | Compilados uma vez na primeira abertura, com barra de progresso (também pelo Modo Jogo da Steam no Linux) |
-| Saves | Backup em ZIP ao lado do jogo a cada abertura; restauração pelo menu F1 do jogo |
+| Saves | Backup em ZIP ao lado do jogo (mantém os 2 automáticos mais recentes; manuais nunca são apagados); migração automática verificada por SHA-256; restauração pelo menu F1 |
 | Áudio | Narração completa, incluindo os anúncios do Bruce Buffer |
 | Controles | Controle com ícones de Xbox, PlayStation ou Switch, teclado configurável, mouse no analógico direito |
 | Edições | Pasta do Reborn, Original (XEX ou pasta) ou ISO, lida direto sem extrair |
-| Launcher | Português (Brasil), inglês e espanhol; Adicionar à Steam com artes; perfil do RecompLauncher; ZIP de diagnóstico |
+| Launcher | PT-BR / EN / ES; **Modo Portátil (`portable.txt`)**; atualizador sem CMD no Windows e corrigido no Linux/ROG Ally; janela de shaders com tema escuro; RecompLauncher (`--prepare` + HMM); Adicionar à Steam |
 | Conquistas | Conquistas offline no lugar das 8 do Xbox Live; aba Troféus |
 | Conteúdo do jogo | Necessário à parte; não é distribuído aqui |
 

@@ -70,6 +70,10 @@ def contents(args, windows: bool) -> dict[str, Path]:
         "licenses/NativeXRenderer-notices.md": RENDERER / "THIRD_PARTY_NOTICES.md",
     }
     files |= {f"ui/{file.name}": file for file in ASSETS.iterdir() if file.is_file()}
+    aspect_root = REPO / "source/assets/aspect-textures"
+    if aspect_root.is_dir():
+        for file in aspect_root.rglob("*.dds"):
+            files[f"aspect-textures/{file.relative_to(aspect_root).as_posix()}"] = file
     for name in ("fsr1", "cas", "nis", "smaa"):
         files[f"licenses/{name}.txt"] = RENDERER / "thirdparty" / name / "LICENSE.txt"
     if args.vendors:
@@ -143,6 +147,7 @@ def main() -> None:
             for name in ("UFC3.exe", "Launcher-Config.exe"):
                 shutil.copyfile(FRONTDOOR / "UFC3.exe", root / name)
             shutil.copyfile(PROFILE, root / PROFILE.name)
+            shutil.copyfile(stage.APP_SOURCE / "ufc_update.py", root / "data/ufc_update.py")
             copy_into(root / "data", files)
             finish_programs(root)
             if args.python_zip:
@@ -161,6 +166,7 @@ def main() -> None:
                            check=True, stdout=subprocess.DEVNULL)
             shutil.copy(FRONTDOOR / "UFC3", root / "usr/bin/UFC3")
             shutil.copyfile(PROFILE, root / PROFILE.name)
+            shutil.copyfile(stage.APP_SOURCE / "ufc_update.py", root / "usr/bin/data/ufc_update.py")
             copy_into(root / "usr/bin/data", files)
             for name in ("ufc3-launcher-l1", "ufc3-original-v48"):
                 (root / "usr/bin/data" / name).chmod(0o755)

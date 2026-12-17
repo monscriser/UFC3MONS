@@ -35,6 +35,9 @@ REXCVAR_DEFINE_STRING(ufc_test_input_file, "", "Tests", "Isolated functional tes
 REXCVAR_DEFINE_BOOL(ufc_test_input_trace, false, "Tests", "Log each game pad read around test pad commands");
 REXCVAR_DEFINE_BOOL(ufc_switch_controller, false, "Input", "Nintendo Switch controller: A (right) confirms and B (below) goes back in menus");
 extern "C" void __real___imp__XamInputGetState(PPCContext&,uint8_t*);
+extern "C" void sub_827D6650(PPCContext&,uint8_t*);
+extern "C" void sub_827D66F0(PPCContext&,uint8_t*);
+extern "C" void sub_827D68E0(PPCContext&,uint8_t*);
 void UfcInputLockedCall(void(*)(PPCContext&,uint8_t*),PPCContext&,uint8_t*,const char*);  // ufc_r8_fixes.cpp
 bool UfcQuitPanelObservePad(uint16_t buttons);  // ufc_quit_panel.cpp: true = the game must see a released pad
 void UfcMenuTest(int seconds,const char* keys);
@@ -65,12 +68,70 @@ bool UfcMouseMotionWatch(void*, SDL_Event* event) {
 }  // namespace
 #include "ufc_switch_pad.h"
 bool UfcNativeRequestCapture(const char* path, uint32_t count);  // ufc_native_hooks.cpp (false without Native)
+namespace {
+inline uint32_t UfcReadBe32(const uint8_t* base, uint32_t addr) {
+  if (addr < 0x80000000u || addr > 0xEFFFFFFCu) return 0;
+  uint32_t v = 0;
+  std::memcpy(&v, base + addr, 4);
+  return __builtin_bswap32(v);
+}
+
+// Reborn's R3 ("Skip Music") detour at 0x827B0F00 -> sub_8325E200 could not be jumped back to mid-function
+// by static recompilation, so pressing R3 in menus never triggered the Wwise track skip.
+// Reproduce the exact rising-edge check + Wwise skip calls safely inside XamInputGetState on the guest thread.
+void UfcHandleR3SkipMusic(PPCContext& ctx, uint8_t* base, uint32_t user, uint16_t buttons) {
+  if (user >= 4 || !base) return;
+  static uint16_t prev_r3[4] = {};
+  static uint32_t cooldown[4] = {};
+  const uint16_t cur = buttons & 0x0080u;  // X_INPUT_GAMEPAD_RIGHT_THUMB (R3)
+  const uint16_t prev = prev_r3[user];
+  prev_r3[user] = cur;
+  if (cooldown[user] > 0) {
+    --cooldown[user];
+    return;
+  }
+  if (!cur || prev) return;
+  if (UfcReadBe32(base, 0x83574A08u) != 0) return;
+  const uint32_t ui_mgr = UfcReadBe32(base, 0x834458F8u);
+  const uint32_t ui_sub = ui_mgr ? UfcReadBe32(base, ui_mgr + 16u) : 0;
+  if (!ui_sub || UfcReadBe32(base, ui_sub) == 0) return;
+  const uint32_t audio_mgr = UfcReadBe32(base, 0x833DFA84u);
+  const uint32_t audio_obj = audio_mgr ? UfcReadBe32(base, audio_mgr + 72u) : 0;
+  if (!audio_obj) return;
+
+  uint32_t ev = 0x600CC396u;  // Menu BGM event (UFC)
+  PPCContext c = ctx;
+  c.r3.u64 = ev;
+  sub_827D6650(c, base);
+  if (c.r3.u32 == 0) {
+    ev = 0x84CEEE2Bu;  // Alternate BGM event (PRIDE)
+    c = ctx;
+    c.r3.u64 = ev;
+    sub_827D6650(c, base);
+    if (c.r3.u32 == 0) return;
+  }
+  cooldown[user] = 30;
+  c = ctx;
+  c.r3.u64 = audio_obj;
+  c.r4.u64 = ev;
+  sub_827D66F0(c, base);
+  c = ctx;
+  c.r3.u64 = audio_obj;
+  c.r4.u64 = ev;
+  c.r5.u64 = 3;
+  sub_827D68E0(c, base);
+  REXLOG_INFO("[ufc-music-skip] R3 user={} event={:#010x} obj={:#010x} result={}", user, ev, audio_obj, c.r3.u32);
+}
+}  // namespace
+
 extern "C" void __wrap___imp__XamInputGetState(PPCContext& ctx,uint8_t* base) {
  const auto user=ctx.r3.u32,flags=ctx.r4.u32,ptr=ctx.r5.u32;
  // Same lock as the other XamInput calls. 1.10 to 1.13 read the pad without it: heap corruption (0xC0000374, #36-#39).
  UfcInputLockedCall(__real___imp__XamInputGetState,ctx,base,"GetState");
  if(user<4&&ptr&&ctx.r3.u32==0){uint16_t pad;std::memcpy(&pad,base+ptr+4,2);pad=__builtin_bswap16(ufc::SwitchButtons(__builtin_bswap16(pad),user));std::memcpy(base+ptr+4,&pad,2);}
- if(user==0&&ptr&&ctx.r3.u32==0){uint16_t pad;std::memcpy(&pad,base+ptr+4,2);if(UfcQuitPanelObservePad(__builtin_bswap16(pad)))std::memset(base+ptr+4,0,12);}  // Ally: quit panel input
+ bool quit_suppressed=false;
+ if(user==0&&ptr&&ctx.r3.u32==0){uint16_t pad;std::memcpy(&pad,base+ptr+4,2);if(UfcQuitPanelObservePad(__builtin_bswap16(pad))){std::memset(base+ptr+4,0,12);quit_suppressed=true;}}  // Ally: quit panel input
+ if(user<4&&ptr&&ctx.r3.u32==0&&!quit_suppressed){uint16_t pad;std::memcpy(&pad,base+ptr+4,2);UfcHandleR3SkipMusic(ctx,base,user,__builtin_bswap16(pad));}
  static const bool mouse=rex::cvar::GetFlagByName("mnk_mouse")=="true";
  if(mouse&&user==0&&ptr&&ctx.r3.u32==0){
   static std::mutex stick_mutex;std::lock_guard stick_lock(stick_mutex);static ufc::MouseStick stick;
@@ -161,4 +222,5 @@ extern "C" void __wrap___imp__XamInputGetState(PPCContext& ctx,uint8_t* base) {
  rex::input::X_INPUT_STATE state{};state.packet_number=packet;state.gamepad.buttons=buttons;state.gamepad.thumb_lx=lx;state.gamepad.thumb_ly=ly;
  state.gamepad.left_trigger=left_trigger;state.gamepad.right_trigger=right_trigger;
  std::memcpy(base+ptr,&state,sizeof(state));ctx.r3.u64=0;
+ if(!quit_suppressed)UfcHandleR3SkipMusic(ctx,base,0,buttons);
 }

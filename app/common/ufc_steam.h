@@ -68,7 +68,7 @@ inline std::vector<fs::path> Profiles(){
 #if defined(_WIN32)
   wchar_t path[32768];DWORD count=sizeof(path);
   if(RegGetValueW(HKEY_CURRENT_USER,L"Software\\Valve\\Steam",L"SteamPath",RRF_RT_REG_SZ,nullptr,path,&count)==ERROR_SUCCESS)roots.emplace_back(path);
-  if(const char* dir=std::getenv("ProgramFiles(x86)"))roots.emplace_back(fs::path(dir)/"Steam");
+  if(const wchar_t* dir=_wgetenv(L"ProgramFiles(x86)");dir&&*dir)roots.emplace_back(fs::path(dir)/"Steam");
 #else
   if(const char* home=std::getenv("HOME")){roots.emplace_back(fs::path(home)/".steam/steam");roots.emplace_back(fs::path(home)/".local/share/Steam");roots.emplace_back(fs::path(home)/".var/app/com.valvesoftware.Steam/.local/share/Steam");}
 #endif
@@ -100,7 +100,7 @@ inline uint32_t Export(const fs::path& game_root,const fs::path& config,bool che
   for(const auto& candidate:{game_root/"steam_art/icon.ico",game_root/"ui/icon.ico"})
     if(fs::is_regular_file(candidate)){icon_src=candidate;break;}
   if(!icon_src.empty()){
-    fs::create_directories(icon.parent_path());if(fs::exists(icon))fs::copy_file(icon,fs::path(icon.string()+".ufc-backup-"+std::to_string(std::chrono::system_clock::now().time_since_epoch().count())));
+    fs::create_directories(icon.parent_path());if(fs::exists(icon)){auto bak=icon;bak+=".ufc-backup-"+std::to_string(std::chrono::system_clock::now().time_since_epoch().count());fs::copy_file(icon,bak);}
     fs::copy_file(icon_src,icon,fs::copy_options::overwrite_existing);
   }else icon=config/"grid"/(std::to_string(id)+"p.jpg");
   Node shortcut{0,"",{}, {Int("appid",id),Str("AppName",name),Str("Exe",quoted),Str("StartDir","\""+Utf8(start_dir)+"\""),Str("icon",Utf8(icon)),Str("ShortcutPath",""),Str("LaunchOptions","--play"),Int("IsHidden",0),Int("AllowDesktopConfig",1),Int("AllowOverlay",1),Int("OpenVR",0),Int("Devkit",0),Str("DevkitGameID",""),Int("DevkitOverrideAppID",0),Int("LastPlayTime",0),Str("FlatpakAppID",""),Node{0,"tags",{}, {Str("0","UFC Undisputed 3")}}}};
@@ -130,13 +130,13 @@ inline uint32_t Export(const fs::path& game_root,const fs::path& config,bool che
   const auto art=game_root/"steam_art";const auto grid=config/"grid";
   bool logo_copied=false;
   for(const auto& [kind,suffix]:std::vector<std::pair<std::string,std::string>>{{"grid","p"},{"banner",""},{"hero","_hero"},{"logo","_logo"},{"icon","_icon"}}){
-    bool copied=false;for(const auto& artist:std::vector<fs::path>{art}){for(const auto& extension:{".png",".jpg"}){auto src=artist/(kind+extension);if(fs::is_regular_file(src)){fs::create_directories(grid);auto dst=grid/(std::to_string(id)+suffix+extension);if(fs::exists(dst))fs::copy_file(dst,fs::path(dst.string()+".ufc-backup-"+stamp));fs::copy_file(src,dst,fs::copy_options::overwrite_existing);copied=true;break;}}if(copied)break;}
+    bool copied=false;for(const auto& artist:std::vector<fs::path>{art}){for(const auto& extension:{".png",".jpg"}){auto src=artist/(kind+extension);if(fs::is_regular_file(src)){fs::create_directories(grid);auto dst=grid/(std::to_string(id)+suffix+extension);if(fs::exists(dst)){auto bak=dst;bak+=".ufc-backup-"+stamp;fs::copy_file(dst,bak);}fs::copy_file(src,dst,fs::copy_options::overwrite_existing);copied=true;break;}}if(copied)break;}
     if(kind=="logo")logo_copied=copied;
   }
   // Steam keeps the logo placement over the hero in <id>.json. The default
   // (bottom-left) may cover the athlete; keep it in the upper-left area.
   if(logo_copied){
-    auto position_path=grid/(std::to_string(id)+".json");if(fs::exists(position_path))fs::copy_file(position_path,fs::path(position_path.string()+".ufc-backup-"+stamp));std::ofstream position(position_path,std::ios::binary|std::ios::trunc);
+    auto position_path=grid/(std::to_string(id)+".json");if(fs::exists(position_path)){auto bak=position_path;bak+=".ufc-backup-"+stamp;fs::copy_file(position_path,bak);}std::ofstream position(position_path,std::ios::binary|std::ios::trunc);
     position<<R"({"nVersion":1,"logoPosition":{"pinnedPosition":"UpperLeft","nWidthPct":36,"nHeightPct":47}})";
   }
   return id;

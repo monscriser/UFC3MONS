@@ -1,6 +1,6 @@
 # UFC UNDISPUTED 3 - UFC3MONS RECOMP
 
-<!-- PRÉVIA LOCAL da 1.13 (11/12/2026). Conferir "Repository Layout" e os links de docs contra o repositório na hora de publicar. Nada publicado. -->
+<!-- UFC3MONS 1.15 — Ready for review (not published yet). -->
 
 **English** · [Português (Brasil)](README.pt-BR.md) · [Español](README.es.md)
 
@@ -33,21 +33,43 @@ recompilation with ReXGlue and, since 1.13, a native Vulkan renderer (based on N
 <p align="center"><sub>Launcher (Windows) · Reborn Career walkout · Original fighter introduction · Reborn Create a Fighter.
 Game screenshots: 1.13, Vulkan Native, 1280×720, SMAA.</sub></p>
 
+## What's New in 1.15 — Visual Showcase
+
+<p align="center">
+  <img src="docs/img/1.15/reborn-32x9-title-hd.jpg" width="100%" alt="UFC3MONS 1.15 — Reborn 32:9 (3840x1080) HD BC7 title screen">
+</p>
+<p align="center">
+  <img src="docs/img/1.15/reborn-32x9-fight.jpg" width="100%" alt="UFC3MONS 1.15 — Reborn 32:9 (3840x1080) Hor+ native fight view">
+</p>
+<p align="center">
+  <img src="docs/img/1.15/reborn-21x9-fight.jpg" width="49%" alt="UFC3MONS 1.15 — Reborn 21:9 (2520x1080) Hor+ with clean floor shadows">
+  <img src="docs/img/1.15/reborn-4x3-fight.jpg" width="49%" alt="UFC3MONS 1.15 — Reborn 4:3 Vert+ with 1:1 fighters and HUD">
+</p>
+<p align="center">
+  <img src="docs/img/1.15/reborn-32x9-select.jpg" width="49%" alt="UFC3MONS 1.15 — Fighter select in 32:9 with seamless red/blue glow and aligned icons">
+  <img src="docs/img/1.15/original-32x9-fight.jpg" width="49%" alt="UFC3MONS 1.15 — Original Edition in 32:9 Hor+">
+</p>
+<p align="center">
+  <img src="docs/img/1.15/career-title-prefight.jpg" width="49%" alt="UFC3MONS 1.15 — Career Mode pre-fight championship title card">
+  <img src="docs/img/1.15/career-hd-banners-before-after.jpg" width="49%" alt="UFC3MONS 1.15 — HD Texture Pack v5: 89 remastered Career Mode HD textures before and after">
+</p>
+<p align="center"><sub>1.15 in Vulkan Native: 32:9 HD BC7 title screen · 32:9 Hor+ fight · 21:9 Hor+ &amp; 4:3 Vert+ · 32:9 Fighter Select &amp; Original Edition · Career championship title card &amp; HD Pack v5 textures.</sub></p>
+
 ## UFC Undisputed 3 on PC: Quick Overview
 
 | Feature | Status / details |
 | --- | --- |
 | Windows | Reborn Career and Exhibition playable; Original playable |
 | Linux | AppImage that updates itself and keeps its file name; FSR 3.1 and Frame Generation; ROG Ally / Steam Deck |
-| Graphics | Vulkan Native (default) or Legacy; 540p to 2160p internal resolution; FXAA, SMAA, MSAA; FSR 1, FSR 3.1, DLSS, XeSS |
+| Graphics | Vulkan Native (default) or Legacy; **Dynamic Aspect Ratios / Ultrawide *(experimental — report bugs in Issues)*** (Auto, 16:9, 16:10, 21:9, 32:9, 4:3, 5:4, Custom); 540p–2160p; FXAA, SMAA, MSAA; FSR 1/3.1, DLSS, XeSS |
 | Frame Generation | AMD FSR 3.1 and NVIDIA DLSS, 30→60 and 60→120, off by default |
-| HD textures | Optional 2,782-texture pack, downloaded, checked and installed by the launcher |
+| HD textures | Optional **v5 pack (2,905 textures, +89 remastered Career textures)** stored next to the game, downloaded and updated inside the launcher |
 | Shaders | Compiled once on the first start, with a progress bar (also from Steam Game Mode on Linux) |
-| Saves | Automatic ZIP backup next to the game at every start; restore from the in-game F1 menu |
+| Saves | Automatic ZIP backup next to the game (keeps 2 latest auto-backups; manual backups never deleted); verified SHA-256 auto-migration; restore from F1 menu |
 | Audio | Full commentary, including Bruce Buffer's ring announcements |
 | Input | Controller with Xbox, PlayStation or Switch icons, remappable keyboard, mouse on the right stick |
 | Editions | Reborn folder, Original (XEX or folder) or ISO, read directly without extracting |
-| Launcher | Portuguese (Brazil), English and Spanish; Add to Steam with artwork; RecompLauncher profile; diagnostic ZIP |
+| Launcher | PT-BR / EN / ES; **Portable Mode (`portable.txt`)**; silent Windows & Linux/ROG Ally updates; dark-themed shader window; RecompLauncher (`--prepare` + HMM mods); Add to Steam |
 | Achievements | Offline achievements replace the 8 Xbox Live ones; Trophies tab |
 | Game content | Required separately; not distributed here |
 

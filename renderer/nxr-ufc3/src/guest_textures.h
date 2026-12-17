@@ -63,6 +63,7 @@ class GuestTextures final : public rex::graphics::TextureCache {
   // read as signed normalized values when its format has such a reading (D85).
   Diligent::ITextureView* GetView(uint32_t fetch_constant, rex::graphics::xenos::FetchOpDimension dimension,
                                   bool is_signed, bool& other_dimension);
+  bool IsAspectReplaced(uint32_t fetch_constant) const;
 
   // Once per frame: `frame` is the frame starting, `completed_frame` the last one the GPU finished (the
   // SDK's LRU destroys textures only after their last use completed).

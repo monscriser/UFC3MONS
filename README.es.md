@@ -1,6 +1,6 @@
 # UFC UNDISPUTED 3 - UFC3MONS RECOMP
 
-<!-- PRÉVIA LOCAL da 1.13 (11/12/2026). Conferir "Estructura del repositorio" e os links de docs contra o repositório na hora de publicar. Nada publicado. -->
+<!-- UFC3MONS 1.15 — Listo para revisión (aún no publicado). -->
 
 [English](README.md) · [Português (Brasil)](README.pt-BR.md) · **Español**
 

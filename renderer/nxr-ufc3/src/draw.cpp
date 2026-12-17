@@ -109,6 +109,7 @@ struct DrawContext {
   bool polygonal;
   uint32_t used_texture_mask;
   bool alpha_to_coverage_blended;  // D69: no dither; a depth-writing draw tests alpha against 0.5
+  bool menu_picture_blended;       // D157: alpha-tested menu/CAF 3D composite blended by its antialiased alpha
   bool depth_write;
   uint32_t samples;          // of the host target
   RenderScale target_scale;  // the scale of the draw's own target: its pixel position reverts it (D128)
@@ -825,6 +826,23 @@ bool DrawPath::DrawInternal(const StateTracker::Program& vertex_program, const S
       memexport_ranges_.clear();
       if (pixel_shader->memexport_eM_written()) {
         rex::graphics::draw_util::AddMemExportRanges(regs, *pixel_shader, memexport_ranges_);
+        // D156: UFC 3 declares a generous 16 MB memexport stream when compressing CAF textures to DXT.
+        // If the allocation lands near the top of the 512 MB guest RAM (e.g. 0x1f3c9000), address + size
+        // exceeds SharedMemory::kBufferSize (0x20000000) and RequestRange would fail, aborting the draw.
+        for (auto it = memexport_ranges_.begin(); it != memexport_ranges_.end();) {
+          const uint32_t address = it->base_address_dwords << 2;
+          if (address >= rg::SharedMemory::kBufferSize) {
+            it = memexport_ranges_.erase(it);
+            continue;
+          }
+          const uint32_t max_bytes = rg::SharedMemory::kBufferSize - address;
+          if (it->size_bytes > max_bytes) it->size_bytes = max_bytes;
+          if (!it->size_bytes) {
+            it = memexport_ranges_.erase(it);
+            continue;
+          }
+          ++it;
+        }
         if (memexport_draws_ < 16 && !g_frame_log) {  // UFC3MONS diagnostic: the texture look-ups of the first ones
           g_frame_log = true;
           memexport_forced_log_ = true;
@@ -1139,6 +1157,30 @@ bool DrawPath::DrawInternal(const StateTracker::Program& vertex_program, const S
       target.op = target.op_alpha = uint8_t(BLEND_OPERATION_ADD);
     }
   }
+  // D157: UFC 3's character creation composites its 3D fighter picture (resolved via D141) over the menu background
+  // with binary alpha test (>= 0.251) and opaque blend (ONE, ZERO), which cuts away MSAA/SMAA silhouette coverage.
+  // Blend by the picture's antialiased alpha instead and keep alpha test only to discard alpha == 0 background.
+  bool menu_picture_blended = false;
+  if (!alpha_to_coverage_blended && pixel_shader && render_target_count == 1 && state.targets[0].write_mask &&
+      !state.targets[0].blend_enable && !(state.depth_enable && state.depth_write) && textures_) {
+    const auto colorcontrol = regs.Get<reg::RB_COLORCONTROL>();
+    if (colorcontrol.alpha_test_enable &&
+        (colorcontrol.alpha_func == xenos::CompareFunction::kGreater ||
+         colorcontrol.alpha_func == xenos::CompareFunction::kGreaterEqual) &&
+        regs.Get<float>(rg::XE_GPU_REG_RB_ALPHA_REF) > 0.05f &&
+        (pixel_shader->GetUsedTextureMaskAfterTranslation() & 1u)) {
+      if (const ResolvedTexture* picture = textures_->Resolved(regs.GetTextureFetch(0));
+          picture && picture->menu_picture) {
+        menu_picture_blended = true;
+        ++frame_menu_picture_count_;
+        PipelineState::Target& target = state.targets[0];
+        target.blend_enable = 1;
+        target.src = target.src_alpha = uint8_t(BLEND_FACTOR_SRC_ALPHA);
+        target.dst = target.dst_alpha = uint8_t(BLEND_FACTOR_INV_SRC_ALPHA);
+        target.op = target.op_alpha = uint8_t(BLEND_OPERATION_ADD);
+      }
+    }
+  }
   bool created = false;
   Pipeline* pipeline = last_pipeline_;
   if (!pipeline || !(state == last_state_)) {
@@ -1299,6 +1341,7 @@ bool DrawPath::DrawInternal(const StateTracker::Program& vertex_program, const S
                    polygonal,
                    used_texture_mask,
                    alpha_to_coverage_blended,
+                   menu_picture_blended,
                    state.depth_enable && state.depth_write,
                    sized->samples,
                    sized->scale,
@@ -1308,6 +1351,57 @@ bool DrawPath::DrawInternal(const StateTracker::Program& vertex_program, const S
   if (const float pull = DepthPull(vertex_program.hash, pixel_program.hash); pull > 0.0f && depth) {
     system_constants_.ndc_scale[2] *= 1.0f + pull;
     system_constants_.ndc_offset[2] = system_constants_.ndc_offset[2] * (1.0f + pull) - pull;
+  }
+  // D158: dynamic aspect ratio (Hor+ for wider than 16:9, Vert+ for narrower than 16:9; 2D HUD/menus centered in 16:9).
+  // Only apply to 16:9 screen/post-process targets; never distort square shadow maps (256x256/512x512) or non-16:9 targets.
+  bool auto_aspect_box = false;
+  const bool is_screen_aspect_target =
+      sized->guest_height > 0 &&
+      std::fabs(float(sized->guest_width) / float(sized->guest_height) - (16.0f / 9.0f)) < 0.05f;
+  if (sized->scale.x != sized->scale.y && is_screen_aspect_target) {
+    const float aspect_factor = sized->scale.x / sized->scale.y;
+    const auto vte = regs.Get<reg::PA_CL_VTE_CNTL>();
+    const auto prim_type = regs.Get<reg::VGT_DRAW_INITIATOR>().prim_type;
+    // Only true perspective 3D scene geometry (viewport-scaled clip-space vertices, not pre-transformed screen-space
+    // quads/rects where vport_x_scale_ena == 0) gets Hor+/Vert+ projection scaling.
+    const bool is_screen_quad = !vte.vport_x_scale_ena || vte.vtx_xy_fmt ||
+                                prim_type == xenos::PrimitiveType::kRectangleList ||
+                                prim_type == xenos::PrimitiveType::kQuadList;
+    // Sub-width 3D viewports (e.g. UFC 3's 480x720 select-screen fighter portraits resolved to uniform 480x720)
+    // must keep 1:1 projection so the resolve back to a uniform target preserves exact fighter proportions.
+    const bool is_full_width_viewport =
+        std::fabs(float(viewport_info.xy_extent[0])) * 4.0f >= float(sized->guest_width) * 3.0f;
+    const bool is_3d_scene = !is_screen_quad && is_full_width_viewport && depth != nullptr &&
+                             (state.depth_enable || state.depth_write ||
+                              (frame_has_3d_scene() && primitives.guest_draw_vertex_count > 6));
+    if (is_3d_scene) {
+      ++frame_3d_draw_count_;
+      if (aspect_factor > 1.0f) {
+        // Hor+: divide clip X by aspect_factor so fighters keep their exact 16:9 size and extra arena appears on sides.
+        system_constants_.ndc_scale[0] /= aspect_factor;
+      } else {
+        // Vert+: multiply clip Y by aspect_factor so both fighters stay framed horizontally and extra vertical view opens.
+        system_constants_.ndc_scale[1] *= aspect_factor;
+      }
+    } else if (!is_3d_scene) {
+      // Distinguish full-screen 3D post-processing (samples a non-uniform resolved scene surface) from 2D HUD/menus.
+      bool samples_wide_scene = false;
+      if (pixel_shader && textures_) {
+        uint32_t mask = pixel_shader->GetUsedTextureMaskAfterTranslation();
+        uint32_t idx = 0;
+        while (rex::bit_scan_forward(mask, &idx)) {
+          mask &= ~(1u << idx);
+          if (const ResolvedTexture* rt = textures_->Resolved(regs.GetTextureFetch(idx));
+              rt && rt->scale.x != rt->scale.y) {
+            samples_wide_scene = true;
+            break;
+          }
+        }
+      }
+      if (!samples_wide_scene && (is_screen_quad || !(depth != nullptr && (state.depth_enable || state.depth_write)))) {
+        auto_aspect_box = true;
+      }
+    }
   }
   {
     MappedBuffer map(context, system_constants_buffer_);
@@ -1563,11 +1657,211 @@ bool DrawPath::DrawInternal(const StateTracker::Program& vertex_program, const S
   // offset that centers the target's guest area in its host size.
   const RenderScale& target_scale = sized->scale;
   float scale_x = target_scale.x, scale_y = target_scale.y, offset_x = 0.0f, offset_y = 0.0f;
-  if (aspect_box_ && target_scale.x != target_scale.y) {
-    float uniform = std::min(target_scale.x, target_scale.y);
-    offset_x = float(sized->guest_width) * (target_scale.x - uniform) * 0.5f;
-    offset_y = float(sized->guest_height) * (target_scale.y - uniform) * 0.5f;
+  std::string hud_diag;
+  bool vs_top_logo_overlay = false;
+  float vs_uniform_scale = 1.0f;
+  float vs_uniform_offset_x = 0.0f;
+  float vs_uniform_offset_y = 0.0f;
+  if ((aspect_box_ || auto_aspect_box) && target_scale.x != target_scale.y && is_screen_aspect_target) {
+    const float uniform = std::min(target_scale.x, target_scale.y);
+    const float extra_x = float(sized->guest_width) * (target_scale.x - uniform);
+    const float extra_y = float(sized->guest_height) * (target_scale.y - uniform);
+    offset_x = extra_x * 0.5f;
+    offset_y = extra_y * 0.5f;
     scale_x = scale_y = uniform;
+    // D158: dynamic HUD & backdrop handling over wide/tall screens (UFC, PRIDE, Career, menus, loading).
+    // Inspect 2D vertex bounds in guest screen coordinates (from inline copies or vertex buffer bindings):
+    // - Full-screen backdrops/videos/loading backgrounds/dimmers ALWAYS fill the full screen (no black bars).
+    // - UI elements (buttons, cards, portraits, fighter select grid) stay uniform & centered.
+    // - During 3D fights (frame_has_3d_scene()), corner HUD elements anchor cleanly to the screen edges.
+    if (auto_aspect_box) {
+      const float gw = float(sized->guest_width);
+      const float gh = float(sized->guest_height);
+      float min_x = 1e9f, max_x = -1e9f, min_y = 1e9f, max_y = -1e9f;
+      bool have_bounds = false;
+      const auto vte_hud = regs.Get<reg::PA_CL_VTE_CNTL>();
+      const bool screen_space = !vte_hud.vport_x_scale_ena || vte_hud.vtx_xy_fmt;
+      const uint32_t vtx_count = primitives.guest_draw_vertex_count;
+
+      auto inspect_vertices = [&](const uint8_t* bytes, uint32_t byte_size, uint32_t stride, uint32_t count) -> bool {
+        if (!bytes || stride < 8 || stride > 128 || (stride & 3u) != 0 || count < 3) return false;
+        const uint32_t sample_count = std::min<uint32_t>(count, 64);
+        if (uint64_t(sample_count) * stride > byte_size) return false;
+        float bx0 = 1e9f, bx1 = -1e9f, by0 = 1e9f, by1 = -1e9f;
+        for (uint32_t vi = 0; vi < sample_count; ++vi) {
+          uint32_t wx = 0, wy = 0;
+          std::memcpy(&wx, bytes + vi * stride, 4);
+          std::memcpy(&wy, bytes + vi * stride + 4, 4);
+          wx = rex::byte_swap(wx);
+          wy = rex::byte_swap(wy);
+          float fx = 0.0f, fy = 0.0f;
+          std::memcpy(&fx, &wx, 4);
+          std::memcpy(&fy, &wy, 4);
+          if (!std::isfinite(fx) || !std::isfinite(fy)) return false;
+          bx0 = std::min(bx0, fx);
+          bx1 = std::max(bx1, fx);
+          by0 = std::min(by0, fy);
+          by1 = std::max(by1, fy);
+        }
+        if (bx0 > bx1 || by0 > by1) return false;
+        if (!screen_space && bx0 >= -1.5f && bx1 <= 1.5f && by0 >= -1.5f && by1 <= 1.5f) {
+          // Normalized device coordinates [-1..1]
+          min_x = (bx0 * 0.5f + 0.5f) * gw;
+          max_x = (bx1 * 0.5f + 0.5f) * gw;
+          min_y = (0.5f - by1 * 0.5f) * gh;
+          max_y = (0.5f - by0 * 0.5f) * gh;
+          return true;
+        }
+        if (bx0 >= -320.0f && bx1 <= gw + 320.0f && by0 >= -320.0f && by1 <= gh + 320.0f) {
+          // Screen-space pixels [0..gw, 0..gh] (with overscan margin for off-edge glow panels like [-160..690] / [590..1440])
+          min_x = bx0; max_x = bx1; min_y = by0; max_y = by1;
+          return true;
+        }
+        if (!screen_space && bx0 >= -gw * 0.70f && bx1 <= gw * 0.70f && by0 >= -gh * 0.70f && by1 <= gh * 0.70f) {
+          // Centered 2D orthographic coordinates [-gw/2..+gw/2, -gh/2..+gh/2] (Yuke's MAD UI / Original backdrops)
+          min_x = bx0 + gw * 0.5f;
+          max_x = bx1 + gw * 0.5f;
+          min_y = by0 + gh * 0.5f;
+          max_y = by1 + gh * 0.5f;
+          return true;
+        }
+        return false;
+      };
+
+      // 1) Inline copies (pre-transformed or screen-space quads)
+      if (!copies.empty() && vtx_count >= 3 && vtx_count <= 64 && copies[0].size >= vtx_count * 8 &&
+          (copies[0].size % vtx_count) == 0) {
+        have_bounds = inspect_vertices(static_cast<const uint8_t*>(copies[0].data), copies[0].size,
+                                       copies[0].size / vtx_count, vtx_count);
+      }
+      // 2) Vertex buffer bindings in guest memory (UFC/PRIDE/Career 2D HUD)
+      if (!have_bounds && vertex_shader && vtx_count >= 3 && vtx_count <= 512) {
+        const uint32_t base_vtx = regs.Get<uint32_t>(rg::XE_GPU_REG_VGT_INDX_OFFSET);
+        for (const auto& binding : vertex_shader->vertex_bindings()) {
+          const xenos::xe_gpu_vertex_fetch_t vf = regs.GetVertexFetch(binding.fetch_constant);
+          if (!VertexFetchUsable(vf) || !vf.size || !binding.stride_words) continue;
+          const uint32_t stride = binding.stride_words * 4;
+          const uint32_t total_bytes = vf.size << 2;
+          const uint64_t byte_off = uint64_t(base_vtx) * stride;
+          if (byte_off + uint64_t(std::min<uint32_t>(vtx_count, 64)) * stride > total_bytes) continue;
+          const uint32_t phys = (vf.address << 2) + uint32_t(byte_off);
+          if (phys + stride > 0x20000000u) continue;
+          const uint8_t* g = memory_->memory().TranslatePhysical<const uint8_t*>(phys);
+          if (inspect_vertices(g, total_bytes - uint32_t(byte_off), stride, vtx_count)) {
+            have_bounds = true;
+            break;
+          }
+        }
+      }
+      if (!have_bounds && (scissor.extent[0] < sized->guest_width || scissor.extent[1] < sized->guest_height)) {
+        min_x = float(scissor.offset[0]);
+        max_x = float(scissor.offset[0] + scissor.extent[0]);
+        min_y = float(scissor.offset[1]);
+        max_y = float(scissor.offset[1] + scissor.extent[1]);
+        have_bounds = true;
+      }
+      // 3) Full-screen widescreen backdrop texture quad (e.g. Original static 1280x720 menu/loading backdrops)
+      // or an aspect-ratio-specific replacement texture (21:9 / 32:9 outpainted asset).
+      bool is_backdrop_tex_quad = false;
+      bool is_aspect_replaced_tex = false;
+      if (vtx_count >= 3 && vtx_count <= 6 && pixel_shader) {
+        uint32_t mask = pixel_shader->GetUsedTextureMaskAfterTranslation();
+        uint32_t idx = 0;
+        while (rex::bit_scan_forward(mask, &idx)) {
+          mask &= ~(1u << idx);
+          if (guest_textures_ && guest_textures_->IsAspectReplaced(idx)) {
+            is_aspect_replaced_tex = true;
+            break;
+          }
+          if (!have_bounds || ((max_x - min_x) >= gw * 0.85f && (max_y - min_y) >= gh * 0.85f)) {
+            const auto tf = regs.GetTextureFetch(idx);
+            const uint32_t tw = tf.size_2d.width + 1u;
+            const uint32_t th = tf.size_2d.height + 1u;
+            if (tf.type == xenos::FetchConstantType::kTexture &&
+                tf.dimension == xenos::DataDimension::k2DOrStacked &&
+                tw >= 1024u && th >= 576u && tw > th &&
+                (!textures_ || !textures_->Resolved(tf))) {
+              is_backdrop_tex_quad = true;
+            }
+          }
+        }
+      }
+      if (have_bounds || is_backdrop_tex_quad || is_aspect_replaced_tex) {
+        const bool has_ps_texture = pixel_shader && pixel_shader->GetUsedTextureMaskAfterTranslation() != 0;
+        // Over an active 3D scene (e.g. Tale of the Tape pre-fight stats card over the live 3D arena/lasers),
+        // only untextured fullscreen fades (fade-to-black/white) should cover-scale; textured UI overlays keep
+        // exact 1:1 16:9 proportions.
+        const bool allow_cover_over_3d = !frame_has_3d_scene() || !has_ps_texture;
+        const bool is_fullscreen_overlay =
+            allow_cover_over_3d &&
+            (is_backdrop_tex_quad ||
+             (have_bounds && (max_x - min_x) >= gw * 0.90f && (max_y - min_y) >= gh * 0.90f));
+        if (is_fullscreen_overlay && !is_aspect_replaced_tex && prev_frame_vs_portraits_ &&
+            !frame_has_3d_scene() && has_ps_texture && extra_x > 1.0f) {
+          // Pre-fight VS screen backdrop video (e.g. ufn_mtchup_rp.bik): draw cover-zoomed across the full
+          // ultrawide frame (zero black bars), then composite the 1:1 top-center UFC event logo banner on top.
+          vs_top_logo_overlay = true;
+          vs_uniform_scale = uniform;
+          vs_uniform_offset_x = extra_x * 0.5f;
+          vs_uniform_offset_y = extra_y * 0.5f;
+        }
+        // Split glow/backdrop panels (e.g. red/blue fighter-select half-screen panels [-160..690] / [590..1440])
+        // reach or extend past ONE outer edge (left <= 0 OR right >= gw, never both). Full-width UI overlays
+        // (such as the Tale of the Tape stats card [0..1280, 0..720]) touch both edges and keep exact 1:1 proportions.
+        const bool is_full_height_side_panel =
+            !is_fullscreen_overlay && !is_aspect_replaced_tex && have_bounds &&
+            (max_y - min_y) >= gh * 0.60f &&
+            ((min_x <= 0.0f && max_x >= gw * 0.28f && max_x < gw * 0.90f) ||
+             (max_x >= gw && min_x <= gw * 0.72f && min_x > gw * 0.10f));
+        if (g_frame_log) {
+          hud_diag = fmt::format(" hb={} vtx={} [{:.0f}..{:.0f},{:.0f}..{:.0f}] fs={} sp={} btex={} atex={}",
+                                 int(have_bounds), vtx_count, min_x, max_x, min_y, max_y,
+                                 int(is_fullscreen_overlay), int(is_full_height_side_panel), int(is_backdrop_tex_quad),
+                                 int(is_aspect_replaced_tex));
+        }
+        if (is_aspect_replaced_tex) {
+          // Aspect-ratio-specific replacement texture (21:9 / 32:9 outpainted): maps 1:1 to full screen without cropping.
+          scale_x = target_scale.x;
+          scale_y = target_scale.y;
+          offset_x = 0.0f;
+          offset_y = 0.0f;
+        } else if (is_fullscreen_overlay) {
+          // Proportional diagonal zoom (aspect-fill / cover), centered: fills 100% of the screen
+          // with zero stretching and zero black bars.
+          const float cover = std::max(target_scale.x, target_scale.y);
+          scale_x = cover;
+          scale_y = cover;
+          offset_x = gw * (target_scale.x - cover) * 0.5f;
+          offset_y = gh * (target_scale.y - cover) * 0.5f;
+        } else if (is_full_height_side_panel) {
+          // Extend split red/blue backdrop glow panels cleanly to the screen edges (no hard vertical seam).
+          scale_x = target_scale.x;
+          scale_y = target_scale.y;
+          offset_x = 0.0f;
+          offset_y = 0.0f;
+        } else if (frame_has_3d_scene()) {
+          if (extra_x > 1.0f && frame_3d_draw_count_ >= 150) {
+            // Anchor complete top-corner damage dolls (head + torso + limbs) horizontally to the ultrawide edges
+            // during active 3D fights (>=150 draws). Outer 16% X margin excludes pause dialog corners (~19.5%..80.5%)
+            // while keeping loading spinners and bottom HUD intact.
+            if (max_y < gh * 0.28f) {
+              if (max_x < gw * 0.16f) {
+                offset_x = extra_x * 0.04f;
+              } else if (min_x > gw * 0.84f) {
+                offset_x = extra_x * 0.96f;
+              }
+            }
+          }
+          if (extra_y > 1.0f) {
+            // Only anchor complete top-corner damage dolls (torso + legs, max_y < 34% height, outer 18% corners)
+            // to the top in 16:10 / 4:3 / 5:4. Never split pause dialogs or separate fighter names from stamina bars.
+            if (max_y < gh * 0.34f && (max_x < gw * 0.18f || min_x > gw * 0.82f)) {
+              offset_y = 0.0f;
+            }
+          }
+        }
+      }
+    }
   }
   // As RenderScale::HostX/HostY outside a box.
   auto host_x = [&](int64_t x) { return int32_t(std::floor(double(offset_x) + double(x) * scale_x + 0.5)); };
@@ -1604,9 +1898,19 @@ bool DrawPath::DrawInternal(const StateTracker::Program& vertex_program, const S
   Rect scissor_rect{host_x(scissor.offset[0]), host_y(scissor.offset[1]),
                     host_x(int64_t(scissor.offset[0]) + scissor.extent[0]),
                     host_y(int64_t(scissor.offset[1]) + scissor.extent[1])};
+  // Clamp scissor to non-negative render target bounds (required by Vulkan when cover-zoom uses negative viewport offset).
+  if (offset_x < 0.0f || offset_y < 0.0f) {
+    const int32_t max_w = int32_t(std::floor(double(sized->guest_width) * double(target_scale.x) + 0.5));
+    const int32_t max_h = int32_t(std::floor(double(sized->guest_height) * double(target_scale.y) + 0.5));
+    scissor_rect.left = std::clamp(scissor_rect.left, 0, max_w);
+    scissor_rect.top = std::clamp(scissor_rect.top, 0, max_h);
+    scissor_rect.right = std::clamp(scissor_rect.right, scissor_rect.left, max_w);
+    scissor_rect.bottom = std::clamp(scissor_rect.bottom, scissor_rect.top, max_h);
+  }
   if (g_frame_log) {
-    g_frame_log_targets += fmt::format(" host viewport {}x{} origin {} {}",
-                                      viewport.Width, viewport.Height, viewport.TopLeftX, viewport.TopLeftY);
+    g_frame_log_targets += fmt::format(" host viewport {}x{} origin {} {} aab={} f3d={} sx={:.3f} sy={:.3f}{}",
+                                      viewport.Width, viewport.Height, viewport.TopLeftX, viewport.TopLeftY,
+                                      int(auto_aspect_box), int(frame_3d_draw_count_), scale_x, scale_y, hud_diag);
   }
   // Set when they change (D81): DiligentCore records them on every call.
   if (!viewport_valid_ || std::memcmp(&viewport, &viewport_, sizeof(viewport))) {
@@ -1653,6 +1957,29 @@ bool DrawPath::DrawInternal(const StateTracker::Program& vertex_program, const S
   } else {
     DrawAttribs attribs{primitives.host_draw_vertex_count, DRAW_FLAG_NONE};
     context->Draw(attribs);
+  }
+  if (vs_top_logo_overlay && sized) {
+    Viewport logo_vp = viewport;
+    logo_vp.TopLeftX = vs_uniform_offset_x + float(viewport_info.xy_offset[0]) * vs_uniform_scale;
+    logo_vp.TopLeftY = vs_uniform_offset_y + float(viewport_info.xy_offset[1]) * vs_uniform_scale;
+    logo_vp.Width = float(viewport_info.xy_extent[0]) * vs_uniform_scale;
+    logo_vp.Height = float(viewport_info.xy_extent[1]) * vs_uniform_scale;
+    const double gw_d = double(sized->guest_width);
+    const double gh_d = double(sized->guest_height);
+    auto u_x = [&](double gx) { return int32_t(std::floor(double(vs_uniform_offset_x) + gx * vs_uniform_scale + 0.5)); };
+    auto u_y = [&](double gy) { return int32_t(std::floor(double(vs_uniform_offset_y) + gy * vs_uniform_scale + 0.5)); };
+    Rect logo_sc{u_x(gw_d * 0.36), u_y(0.0), u_x(gw_d * 0.64), u_y(gh_d * 0.165)};
+    context->SetViewports(1, &logo_vp, 0, 0);
+    context->SetScissorRects(1, &logo_sc, 0, 0);
+    viewport_ = logo_vp;
+    scissor_ = logo_sc;
+    if (index_buffer) {
+      DrawIndexedAttribs attribs{primitives.host_draw_vertex_count, index_type, DRAW_FLAG_NONE};
+      context->DrawIndexed(attribs);
+    } else {
+      DrawAttribs attribs{primitives.host_draw_vertex_count, DRAW_FLAG_NONE};
+      context->Draw(attribs);
+    }
   }
   if (pipeline->memexport && !memexport_ranges_.empty()) {
     static uint32_t logged_draws = 0;
@@ -2051,6 +2378,8 @@ void DrawPath::FillSystemConstants(const DrawContext& draw) {
     } else if (alpha_test == xenos::CompareFunction::kGreater || alpha_test == xenos::CompareFunction::kGreaterEqual) {
       alpha_reference = std::max(alpha_reference, 0.5f);
     }
+  } else if (draw.menu_picture_blended) {
+    alpha_reference = 0.01f;
   }
   flags |= uint32_t(alpha_test) << Translator::kSysFlag_AlphaPassIfLess_Shift;
   // Gamma render targets are 8-bit here (targets.cpp): the shader writes gamma-encoded values.

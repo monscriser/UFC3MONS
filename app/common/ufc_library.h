@@ -41,25 +41,86 @@ inline bool ManagedByRecompLauncher(){
  const auto* value=std::getenv("RECOMPLAUNCHER");
  return value&&std::string_view(value)=="1";
 }
+#ifdef _WIN32
+inline fs::path EnvPath(const wchar_t* name){if(const auto* v=_wgetenv(name);v&&*v)return fs::path(v);return {};}
+#else
+inline fs::path EnvPath(const char* name){if(const auto* v=std::getenv(name);v&&*v)return Path(v);return {};}
+#endif
 inline fs::path RecompLauncherData(){
  if(!ManagedByRecompLauncher())return {};
 #ifdef _WIN32
- const auto* value=_wgetenv(L"RECOMPLAUNCHER_DATA");
+ const auto path=EnvPath(L"RECOMPLAUNCHER_DATA");
 #else
- const auto* value=std::getenv("RECOMPLAUNCHER_DATA");
+ const auto path=EnvPath("RECOMPLAUNCHER_DATA");
 #endif
- const auto path=value?fs::path(value):fs::path{};
  if(!path.is_absolute())throw std::runtime_error("RecompLauncher: RECOMPLAUNCHER_DATA must be an absolute path.");
  return fs::weakly_canonical(path);
 }
+inline fs::path& InstallRootStorage(){static fs::path root;return root;}
+inline void SetInstallRoot(const fs::path& root){
+ std::error_code e;
+#ifndef _WIN32
+ if(const auto appimage=EnvPath("APPIMAGE");!appimage.empty()){
+  InstallRootStorage()=fs::weakly_canonical(appimage,e).parent_path();
+  return;
+ }
+#endif
+ if(!root.empty())InstallRootStorage()=fs::weakly_canonical(root,e);
+}
+inline fs::path InstallRoot(){return InstallRootStorage();}
+inline bool PortableMode(){
+ if(ManagedByRecompLauncher())return false;
+ const auto root=InstallRoot();if(root.empty())return false;
+ std::error_code e;
+ return fs::is_regular_file(root/"portable.txt",e)||fs::is_directory(root/"portable",e);
+}
+inline std::string StorePortablePath(const fs::path& target,const fs::path& base,bool prefer_relative=false){
+ if(target.empty())return {};
+ std::error_code e;
+ const auto canon_target=fs::weakly_canonical(target,e);
+ const auto& t=e?target:canon_target;
+ if(!base.empty()){
+  std::error_code be;
+  const auto canon_base=fs::weakly_canonical(base,be);
+  const auto& b=be?base:canon_base;
+  if(t.root_name()==b.root_name()&&t.root_directory()==b.root_directory()){
+   const auto rel=t.lexically_relative(b);
+   if(!rel.empty()){
+    int ups=0;
+    for(const auto& part:rel){if(part=="..")++ups;else break;}
+    const bool inside=(ups==0);
+    const bool portable_ok=PortableMode()&&ups<=3;
+    const bool nearby_ok=prefer_relative&&ups<=2;
+    if(inside||portable_ok||nearby_ok){
+     auto s=U8(rel);std::replace(s.begin(),s.end(),'\\','/');return s;
+    }
+   }
+  }
+ }
+ return U8(t);
+}
+inline fs::path ResolveStoredPath(const std::string& raw,const fs::path& base){
+ const auto trimmed=Trim(raw);
+ if(trimmed.empty())return {};
+ const auto p=Path(trimmed);
+ if(p.is_relative()&&!base.empty()){
+  std::error_code e;
+  auto resolved=fs::weakly_canonical(base/p,e);
+  return e?(base/p).lexically_normal():resolved;
+ }
+ return p;
+}
 inline fs::path RegistryDirectory(){
  if(auto portable=RecompLauncherData();!portable.empty())return portable;
- if(auto* p=std::getenv("UFC3_SETTINGS_ROOT"))return Path(p);
 #ifdef _WIN32
- if(auto* p=std::getenv("LOCALAPPDATA"))return Path(p)/"UFC3MONS-P11-Camisas";
+ if(auto p=EnvPath(L"UFC3_SETTINGS_ROOT");!p.empty())return p;
+ if(PortableMode())return InstallRoot()/"portable";
+ if(auto p=EnvPath(L"LOCALAPPDATA");!p.empty())return p/"UFC3MONS-P11-Camisas";
 #else
- if(auto* p=std::getenv("XDG_CONFIG_HOME"))return Path(p)/"ufc3mons-p11-camisas";
- if(auto* p=std::getenv("HOME"))return Path(p)/".config/ufc3mons-p11-camisas";
+ if(auto p=EnvPath("UFC3_SETTINGS_ROOT");!p.empty())return p;
+ if(PortableMode())return InstallRoot()/"portable";
+ if(auto p=EnvPath("XDG_CONFIG_HOME");!p.empty())return p/"ufc3mons-p11-camisas";
+ if(auto p=EnvPath("HOME");!p.empty())return p/".config/ufc3mons-p11-camisas";
 #endif
  throw std::runtime_error("Pasta de preferências do usuário indisponível.");}
 inline std::string Hash(const fs::path& p);
@@ -109,7 +170,7 @@ inline fs::path IsoShell(const fs::path& iso) {
   name += "-UFC3MONS";
   return iso.parent_path() / name;
 }
-inline fs::path IsoOf(const fs::path& shell){if(shell.empty())return {};auto text=Trim(ReadText(shell/IsoMarker));return text.empty()?fs::path{}:Path(text);}
+inline fs::path IsoOf(const fs::path& shell){if(shell.empty())return {};auto text=Trim(ReadText(shell/IsoMarker));return text.empty()?fs::path{}:ResolveStoredPath(text,shell);}
 inline std::string Hash(const fs::path& p){
 #ifdef _WIN32
  BCRYPT_ALG_HANDLE alg{};BCRYPT_HASH_HANDLE hash{};if(BCryptOpenAlgorithmProvider(&alg,BCRYPT_SHA256_ALGORITHM,nullptr,0)<0)return {};
@@ -138,36 +199,53 @@ inline void AtomicText(const fs::path& target,const std::string& value){fs::crea
 struct Installation{fs::path game,legacy_data,iso;};
 inline bool Ready(const Installation& i){return i.iso.empty()?HasGame(i.game):(fs::is_regular_file(i.iso)&&fs::is_directory(i.game));}
 inline Installation Discover(const fs::path& binary){
- auto remembered=Trim(ReadText(RegistryDirectory()/"installation.txt"));if(HasGame(Path(remembered)))return {Path(remembered),{}};{auto iso=IsoOf(Path(remembered));if(!remembered.empty()&&fs::is_regular_file(iso))return {Path(remembered),{},iso};}
+ if(InstallRoot().empty()&&!binary.empty())SetInstallRoot(binary.filename()=="data"?binary.parent_path():binary);
+ const auto base_root=InstallRoot().empty()?binary.parent_path():InstallRoot();
+ auto remembered_raw=Trim(ReadText(RegistryDirectory()/"installation.txt"));
+ auto remembered=ResolveStoredPath(remembered_raw,base_root);
+ if(HasGame(remembered))return {remembered,{}};
+ {auto iso=IsoOf(remembered);if(!remembered.empty()&&fs::is_regular_file(iso))return {remembered,{},iso};}
  std::vector<fs::path> bases={binary,binary.parent_path(),binary.parent_path().parent_path()};
+ if(!base_root.empty())bases.insert(bases.begin(),base_root);
 #ifdef _WIN32
- if(auto* p=std::getenv("USERPROFILE")){bases.push_back(Path(p)/"Downloads");bases.push_back(Path(p)/"Desktop");}
+ if(auto p=EnvPath(L"USERPROFILE");!p.empty()){bases.push_back(p/"Downloads");bases.push_back(p/"Desktop");}
 #else
- if(auto* p=std::getenv("HOME")){bases.push_back(Path(p)/"Downloads");bases.push_back(Path(p)/"Desktop");}
+ if(auto p=EnvPath("HOME");!p.empty()){bases.push_back(p/"Downloads");bases.push_back(p/"Desktop");}
 #endif
- auto candidates=bases;for(auto& base:bases){std::error_code error;unsigned count=0;for(fs::directory_iterator it(base,error),end;!error&&it!=end&&count++<256;it.increment(error)){if(!it->is_directory(error))continue;auto name=U8(it->path().filename());if(name.starts_with("UFC")||name.starts_with("ufc")||name.starts_with("linux-v"))candidates.push_back(it->path());}}
+ auto candidates=bases;
+ // Direct subfolders of the install root (portable layouts: e.g. UFC3MONS/game or UFC3MONS/Reborn).
+ if(!base_root.empty()){
+  std::error_code error;unsigned count=0;
+  for(fs::directory_iterator it(base_root,error),end;!error&&it!=end&&count++<64;it.increment(error)){
+   if(!it->is_directory(error))continue;
+   if(HasGame(it->path()))return {it->path(),{}};
+   if(auto iso=IsoOf(it->path());!iso.empty()&&fs::is_regular_file(iso,error))return {it->path(),{},iso};
+  }
+ }
+ for(auto& base:bases){std::error_code error;unsigned count=0;for(fs::directory_iterator it(base,error),end;!error&&it!=end&&count++<256;it.increment(error)){if(!it->is_directory(error))continue;auto name=U8(it->path().filename());if(name.starts_with("UFC")||name.starts_with("ufc")||name.starts_with("linux-v"))candidates.push_back(it->path());}}
  for(auto& base:candidates){if(HasGame(base))return {base,{}};for(auto& data:{base/"data",base}){
-  auto ini=ReadIni(data/"launcher.ini");auto game=Path(ini["game"]);if(HasGame(game))return {game,data};
-  game=Path(Trim(ReadText(data/"game-path.txt")));if(HasGame(game))return {game,data};
+  auto ini=ReadIni(data/"launcher.ini");auto game=ResolveStoredPath(ini["game"],data);if(HasGame(game))return {game,data};
+  game=ResolveStoredPath(Trim(ReadText(data/"game-path.txt")),data);if(HasGame(game))return {game,data};
  }}return {};
 }
 inline void Register(const Installation& installation){
  const bool managed=ManagedByRecompLauncher();
+ const auto base_root=InstallRoot();
  if(!managed)PrepareTestSaves(installation.game);
  if(!installation.iso.empty()){
   // The ISO itself is validated when it is selected (default.xex read in place).
   if(!fs::is_regular_file(installation.iso))throw std::runtime_error("A ISO escolhida não foi encontrada.");
   fs::create_directories(Storage(installation.game));
-  AtomicText(installation.game/IsoMarker,U8(fs::weakly_canonical(installation.iso))+"\n");
-  AtomicText(RegistryDirectory()/"installation.txt",U8(fs::weakly_canonical(installation.game))+"\n");
+  AtomicText(installation.game/IsoMarker,StorePortablePath(installation.iso,installation.game,true)+"\n");
+  AtomicText(RegistryDirectory()/"installation.txt",StorePortablePath(installation.game,base_root)+"\n");
   return;
  }
  if(!HasGame(installation.game))throw std::runtime_error("Escolha a pasta que contem default.xex.");auto guest_hash=Hash(installation.game/"default.xex");if(guest_hash!=GuestSHA&&guest_hash!=OriginalSHA)throw std::runtime_error("Este default.xex não corresponde ao UFC3 Original ou Reborn suportado.");
  auto root=Storage(installation.game);fs::create_directories(root);
  if(!managed&&guest_hash==GuestSHA&&!installation.legacy_data.empty()&&fs::is_directory(installation.legacy_data/"user")&&!fs::exists(root/"user"))fs::copy(installation.legacy_data/"user",root/"user",fs::copy_options::recursive);
  if(!managed&&guest_hash==GuestSHA&&!installation.legacy_data.empty()&&fs::is_regular_file(installation.legacy_data/"launcher.ini")&&!fs::exists(root/"config/launcher.ini")&&!fs::exists(root/"config/legacy-v29.ini"))AtomicText(root/"config/legacy-v29.ini",ReadText(installation.legacy_data/"launcher.ini"));
- // Remember the selected source in the active registry.
- AtomicText(RegistryDirectory()/"installation.txt",U8(fs::weakly_canonical(installation.game))+"\n");
+ // Remember the selected source in the active registry (relative when inside install root or portable mode).
+ AtomicText(RegistryDirectory()/"installation.txt",StorePortablePath(installation.game,base_root)+"\n");
 }
 inline constexpr std::array<const char*,24> BindNames={"a","b","x","y","left_trigger","right_trigger","left_shoulder","right_shoulder","lstick_up","lstick_down","lstick_left","lstick_right","lstick_press","rstick_press","rstick_up","rstick_down","rstick_left","rstick_right","dpad_up","dpad_down","dpad_left","dpad_right","back","start"};
 inline constexpr std::array<const char*,24> BindDefaults={"Semicolon,Space","Quote,Backspace","L","P","Q,I","E,O","1","3","W","S","A","D","F","K","Up","Down","Left","Right","Shift+Up","Shift+Down","Shift+Left","Shift+Right","Z,Tab","X,Return"};
@@ -202,7 +280,7 @@ inline int EffectiveGameLanguage(int preference) {
 struct Settings{
  bool fullscreen=true,fps=false,keyboard=true,mouse=true,vsync=true,write_logs=false,full_training_rewards=false,full_technique_rewards=false,max_skill_training=false,multi_skill_training=false,double_creds=false,early_submit=true,memory_watch_blocks=true,gpu_timing_diag=false,gym_layout_fix=true,performance_diag=false,diagnostics=false,async_shaders=false,fsr1=false,steady_skin_light=false,trophy_notice=true,trophy_sound=true,trophy_xbox=false;int output=0,game_language=AutomaticGameLanguage,ui_language=0,launcher_background=0,texture_filter=3,present_mode=0;float sensitivity=1.f;
  bool moved_to_native=false;  // this load replaced a saved Vulkan Legacy: tell the player once
- int renderer=1,native_internal=1,native_present_mode=0,antialiasing=2,upscaling=0,frame_generation=0,generation_by=0,shadows=0,button_icons=0;
+ int renderer=1,native_internal=1,native_present_mode=0,antialiasing=2,upscaling=0,frame_generation=0,generation_by=0,shadows=0,button_icons=0,native_aspect_ratio=1,native_aspect_width=2560,native_aspect_height=1080;
  bool native_fsr1=false,native_fullscreen=true,exclusive_fullscreen=false;
  std::array<std::string,24> binds;
  Settings(){for(size_t i=0;i<binds.size();++i)binds[i]=BindDefaults[i];}
@@ -339,6 +417,9 @@ struct Settings{
   {"ui_language", &Settings::ui_language, 1}, {"launcher_background", &Settings::launcher_background, 2}, {"texture_filter", &Settings::texture_filter, 5}, {"antialiasing", &Settings::antialiasing, 7}, {"shadows", &Settings::shadows, 2}, {"upscaling", &Settings::upscaling, 4}, {"frame_generation", &Settings::frame_generation, 2}, {"generation_by", &Settings::generation_by, 1}, {"button_icons", &Settings::button_icons, 4},
   {"present_mode", &Settings::present_mode, 2},
   {"native_internal", &Settings::native_internal, 5}, {"native_present_mode", &Settings::native_present_mode, 2},
+  {"native_aspect_ratio", &Settings::native_aspect_ratio, 7},
+  {"native_aspect_width", &Settings::native_aspect_width, 15360},
+  {"native_aspect_height", &Settings::native_aspect_height, 15360},
  };
  Values values_;
  int source_version_ = 0;

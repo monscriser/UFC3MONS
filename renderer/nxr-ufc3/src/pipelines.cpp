@@ -154,7 +154,7 @@ void PipelineCache::SetFloatConstants(Pipeline& p, IShaderResourceBinding* srb) 
   for (uint32_t stage = 0; stage < 2; ++stage) {
     if (!p.shaders[stage]) continue;
     if (IShaderResourceVariable* variable = srb->GetVariableByName(kStages[stage], "XeFloatConstants")) {
-      variable->Set(p.float_constants[stage]);
+      variable->Set(p.float_constants[stage], SET_SHADER_RESOURCE_FLAG_ALLOW_OVERWRITE);
     }
   }
 }
@@ -415,9 +415,19 @@ BindingSet* PipelineCache::FindSet(Pipeline& p, const std::vector<IDeviceObject*
     if (!set) {
       auto made = std::make_unique<BindingSet>();
       if (p.signature) {
-        signature_->CreateShaderResourceBinding(&made->srb, true);
+        if (!free_signature_srbs_.empty()) {
+          made->srb = std::move(free_signature_srbs_.back());
+          free_signature_srbs_.pop_back();
+        } else {
+          signature_->CreateShaderResourceBinding(&made->srb, true);
+        }
       } else {
-        p.pso->CreateShaderResourceBinding(&made->srb, true);
+        if (!p.free_srbs.empty()) {
+          made->srb = std::move(p.free_srbs.back());
+          p.free_srbs.pop_back();
+        } else {
+          p.pso->CreateShaderResourceBinding(&made->srb, true);
+        }
       }
       if (!made->srb) return nullptr;
       if (p.signature) SetFloatConstants(p, made->srb);
@@ -426,7 +436,7 @@ BindingSet* PipelineCache::FindSet(Pipeline& p, const std::vector<IDeviceObject*
       auto set_variable = [&](SHADER_TYPE stage, uint32_t index, IDeviceObject* object) {
         if (index == UINT32_MAX || !object) return;
         if (IShaderResourceVariable* variable = made->srb->GetVariableByIndex(stage, index)) {
-          variable->Set(object);
+          variable->Set(object, SET_SHADER_RESOURCE_FLAG_ALLOW_OVERWRITE);
           ++set_variables_;
         }
       };
@@ -465,6 +475,29 @@ uint32_t PipelineCache::ReleaseSets(Pipeline& pipeline, uint64_t frame, uint64_t
     }
     if (let_go) {
       for (ITextureView* view : set.views) let_go(view->GetTexture());
+    }
+    // D155: recycle retired SRBs once the GPU is well past their last use instead of freeing descriptor sets
+    // individually (which crashes amdvlk64.dll's descriptor pool allocator after long sessions).
+    if (set.srb && frame >= set.last_used + 16) {
+      for (uint32_t stage = 0; stage < 2; ++stage) {
+        for (uint32_t index : pipeline.texture_indices[stage]) {
+          if (index == UINT32_MAX) continue;
+          if (IShaderResourceVariable* variable = set.srb->GetVariableByIndex(kStages[stage], index)) {
+            variable->Set(nullptr, SET_SHADER_RESOURCE_FLAG_ALLOW_OVERWRITE);
+          }
+        }
+        for (uint32_t index : pipeline.sampler_indices[stage]) {
+          if (index == UINT32_MAX) continue;
+          if (IShaderResourceVariable* variable = set.srb->GetVariableByIndex(kStages[stage], index)) {
+            variable->Set(nullptr, SET_SHADER_RESOURCE_FLAG_ALLOW_OVERWRITE);
+          }
+        }
+      }
+      if (pipeline.signature) {
+        free_signature_srbs_.push_back(std::move(set.srb));
+      } else {
+        pipeline.free_srbs.push_back(std::move(set.srb));
+      }
     }
     if (pipeline.current_set == &set) pipeline.current_set = nullptr;
     it = pipeline.binding_sets.erase(it);

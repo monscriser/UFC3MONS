@@ -262,6 +262,7 @@ struct ResolvedTexture {
   // words, as RGBA8, here (D64).
   bool read_packed = false;
   bool packed_written = false;  // by the newest resolve into this texture
+  bool menu_picture = false;    // D157: resolved by D141 (menu/CAF 3D fighter picture)
   Diligent::ITextureView* PackedArrayView() const { return packed_array_view_; }
   // A render target view of one slice of the packed texture, which is created on first use.
   Diligent::ITextureView* PackedSliceView(Diligent::IRenderDevice* device, uint32_t slice);

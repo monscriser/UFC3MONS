@@ -200,7 +200,15 @@ constexpr const char16_t* kTitles[][6] = {
     {u"WFA Champion", u"Campeão do WFA", u"Campeón de la WFA", u"Champion de la WFA", u"Campione WFA",
      u"WFA-Champion"}};
 
-Title CareerTitle(const std::filesystem::path&) { return Title::kNone; }
+Title CareerTitle(const ufc_reborn_caf_card::Record& r) {
+  if (r.ufc_divisions >= 3) return Title::kThreeDivisions;
+  if (r.ufc_divisions == 2) return Title::kTwoDivisions;
+  if (r.ufc_champion) return Title::kChampion;
+  if (r.pride_gp_champion) return Title::kPride;
+  if (r.ever_ufc_champion) return Title::kFormer;
+  if (r.wfa_champion) return Title::kWfa;
+  return Title::kNone;
+}
 
 // The fight record of a created fighter, read again only when its CAFPRM.DAT changes (after each Career fight).
 ufc_reborn_caf_card::Record CareerRecord(const std::filesystem::path& file) {
@@ -221,7 +229,7 @@ void Facts(const PPCContext& ctx, uint8_t* base, uint32_t record, const std::u16
   namespace card = ufc_reborn_caf_card;
   const card::Record r = CareerRecord(prm);
   std::vector<std::u16string> facts;
-  if (const Title title = CareerTitle(prm); title != Title::kNone)
+  if (const Title title = CareerTitle(r); title != Title::kNone)
     facts.push_back(kTitles[size_t(title)][LanguageColumn()]);
   if (r.knockouts) facts.push_back(Counted(r.knockouts, kFactKnockouts));
   if (r.submissions && facts.size() < 3) facts.push_back(Counted(r.submissions, kFactSubmissions));
@@ -239,8 +247,9 @@ void Facts(const PPCContext& ctx, uint8_t* base, uint32_t record, const std::u16
     REX_STORE_U32(record + 20 + i * 4, text);
   }
   if (g_logged.insert(card::NameHash(name) ^ 0x5A5A5A5Au).second)
-    REXLOG_INFO("[ufc-reborn-caf-card] facts for \"{}\": wins={} ko={} sub={} r1={} dec={} history={}", Ascii(name),
-                r.wins, r.knockouts, r.submissions, r.first_round, r.decisions, prm.string());
+    REXLOG_INFO("[ufc-reborn-caf-card] facts for \"{}\": title={} wins={} ko={} sub={} r1={} dec={} history={}",
+                Ascii(name), int(CareerTitle(r)), r.wins, r.knockouts, r.submissions, r.first_round, r.decisions,
+                prm.string());
 }
 
 // The column of kStrengths for the game's language (--user_language: EN 1, PT 9, ES 5, FR 4, IT 6, DE 3).
@@ -276,8 +285,18 @@ void Load(const PPCContext& ctx, uint8_t* base) {
     REX_STORE_U32(at + 8, caf.flag);
     REX_STORE_U32(at + 12, place.empty() ? 0u : at + card::kPlace);
     for (uint32_t o = 16; o < 32; o += 4) REX_STORE_U32(at + o, 0);
-    g_records[hash] = at;
-    g_careers[hash] = caf.prm;
+    // When two CAFs share the same display name, prefer the one whose CAFPRM.DAT was saved most recently.
+    bool keep_new = true;
+    if (auto prev = g_careers.find(hash); prev != g_careers.end() && !prev->second.empty() && !caf.prm.empty()) {
+      std::error_code e1, e2;
+      const auto t_prev = std::filesystem::last_write_time(prev->second, e1);
+      const auto t_new = std::filesystem::last_write_time(caf.prm, e2);
+      if (!e1 && !e2 && t_new < t_prev) keep_new = false;
+    }
+    if (keep_new) {
+      g_records[hash] = at;
+      g_careers[hash] = caf.prm;
+    }
     REXLOG_INFO("[ufc-reborn-caf-card] \"{}\" hometown={:08X} place=\"{}\" flag={}", Ascii(caf.name), caf.town,
                 Ascii(place), caf.flag);
   }

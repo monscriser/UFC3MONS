@@ -296,6 +296,7 @@ class GuestTextures::HostTexture final : public rg::TextureCache::Texture {
   std::optional<uint64_t> base_hash, mips_hash;
   // The HD replacement: its name in the pack (empty: none), and its file while it is being read.
   std::string hd_name;
+  bool hd_is_aspect = false;
   std::future<std::vector<char>> hd_file;
 
  private:
@@ -426,6 +427,13 @@ void GuestTextures::RequestTextures(uint32_t used_texture_mask) {
 void GuestTextures::UpdateTextureBindingsImpl(uint32_t fetch_constant_mask) {
   (void)fetch_constant_mask;
   ++generation_;
+}
+
+bool GuestTextures::IsAspectReplaced(uint32_t fetch_constant) const {
+  const TextureBinding* binding = GetValidTextureBinding(fetch_constant);
+  if (!binding || !binding->texture) return false;
+  const auto* host = static_cast<const HostTexture*>(binding->texture);
+  return host->hd_is_aspect;
 }
 
 ITextureView* GuestTextures::GetView(uint32_t fetch_constant, xenos::FetchOpDimension dimension, bool is_signed,
@@ -758,6 +766,7 @@ void GuestTextures::ApplyHdTexture() {
     uint64_t size = 0;
     if (RefCntAutoPtr<ITexture> replacement = CreateHdTexture(device_, texture->hd_name, data, size)) {
       texture->SetHdTexture(replacement, size);
+      texture->hd_is_aspect = IsAspectTextureName(texture->hd_name);
       ++generation_;
     }
     return;

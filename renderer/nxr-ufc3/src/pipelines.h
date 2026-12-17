@@ -162,6 +162,8 @@ struct Pipeline {
   std::array<std::vector<uint32_t>, 2> sampler_indices;
   std::unordered_multimap<uint64_t, std::unique_ptr<BindingSet>> binding_sets;
   BindingSet* current_set = nullptr;
+  // D155: retired shader resource bindings kept for reuse instead of calling vkFreeDescriptorSets.
+  std::vector<Diligent::RefCntAutoPtr<Diligent::IShaderResourceBinding>> free_srbs;
 };
 
 class PipelineCache {
@@ -236,6 +238,8 @@ class PipelineCache {
   uint32_t signature_count_ = 0, own_layout_count_ = 0;
   internal::CreationTime time_;
   std::unordered_map<PipelineState, std::unique_ptr<Pipeline>, PipelineStateHash> pipelines_;
+  // D155: retired signature shader resource bindings kept for reuse (avoids vkFreeDescriptorSets churn on amdvlk64).
+  std::vector<Diligent::RefCntAutoPtr<Diligent::IShaderResourceBinding>> free_signature_srbs_;
 };
 
 }  // namespace native_x_renderer

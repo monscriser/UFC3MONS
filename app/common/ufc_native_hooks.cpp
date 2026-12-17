@@ -18,7 +18,9 @@
 #include <rex/runtime.h>
 #include <rex/ui/window.h>
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include "ufc_resolution.h"
@@ -32,6 +34,8 @@
 REXCVAR_DEFINE_BOOL(ufc_native_strict, false, "UFC", "Require Vulkan Native for this session");
 
 REXCVAR_DEFINE_STRING(ufc_graphics_ready_file, "", "UFC", "Launcher startup marker");
+REXCVAR_DEFINE_DOUBLE(ufc_shadow_fov_expand, 0.0, "UFC",
+                      "Override 8-light shadow projection FOV expansion factor (0 = automatic for ultrawide)");
 
 namespace {
 void MarkGraphicsReady(std::string_view backend) {
@@ -43,6 +47,46 @@ void MarkGraphicsReady(std::string_view backend) {
   if (!marker) REXLOG_WARN("[ufc-graphics] could not write launcher startup marker");
 }
 std::atomic<const ufc_native::Bridge*> g_bridge{nullptr};
+std::atomic<rex::ui::Window*> g_window{nullptr};
+std::atomic<bool> g_fill_screen{false};
+std::atomic<float> g_aspect_override{0.0f};
+
+std::string ReadProcessFlag(std::string_view prefix) {
+  auto scan = [&](std::string_view token) -> std::string {
+    if (token.size() >= prefix.size() && token.compare(0, prefix.size(), prefix) == 0) {
+      std::string val(token.substr(prefix.size()));
+      if (val.size() >= 2 && val.front() == '"' && val.back() == '"') val = val.substr(1, val.size() - 2);
+      return val;
+    }
+    return {};
+  };
+#ifdef _WIN32
+  const char* cmd = GetCommandLineA();
+  if (!cmd) return {};
+  std::string s(cmd);
+  size_t i = 0;
+  while (i < s.size()) {
+    while (i < s.size() && (s[i] == ' ' || s[i] == '\t')) ++i;
+    if (i >= s.size()) break;
+    std::string tok;
+    bool in_q = false;
+    while (i < s.size() && (in_q || (s[i] != ' ' && s[i] != '\t'))) {
+      if (s[i] == '"') { in_q = !in_q; ++i; continue; }
+      tok.push_back(s[i++]);
+    }
+    auto v = scan(tok);
+    if (!v.empty()) return v;
+  }
+#else
+  std::ifstream f("/proc/self/cmdline", std::ios::binary);
+  std::string tok;
+  while (std::getline(f, tok, '\0')) {
+    auto v = scan(tok);
+    if (!v.empty()) return v;
+  }
+#endif
+  return {};
+}
 
 native_x_renderer::Profile MakeProfile() {
   native_x_renderer::Profile p;
@@ -87,6 +131,8 @@ native_x_renderer::Profile MakeProfile() {
   return p;
 }
 }  // namespace
+
+float UfcNativeShadowAspectFactor();
 
 void UfcNativeOnPostSetup(rex::Runtime* runtime, rex::ui::Window* window, const std::filesystem::path& cache_root) {
   const std::string plugin = rex::cvar::GetFlagByName("gpu_plugin");
@@ -136,9 +182,58 @@ void UfcNativeOnPostSetup(rex::Runtime* runtime, rex::ui::Window* window, const 
     REXLOG_ERROR("[ufc-native] Vulkan Native could not initialize. Choose Vulkan Legacy in the launcher.");
     std::exit(ufc::NativeInitializationFailed);
   }
+  g_window.store(window, std::memory_order_release);
+  std::string fill_str = rex::cvar::GetFlagByName("native_x_renderer_fill_screen");
+  if (fill_str.empty()) fill_str = ReadProcessFlag("--native_x_renderer_fill_screen=");
+  std::string aspect_str = rex::cvar::GetFlagByName("native_x_renderer_aspect");
+  if (aspect_str.empty()) aspect_str = ReadProcessFlag("--native_x_renderer_aspect=");
+  const bool fill_on = (fill_str == "true" || fill_str == "1");
+  const float aspect_val = aspect_str.empty() ? 0.0f : static_cast<float>(std::atof(aspect_str.c_str()));
+  g_fill_screen.store(fill_on, std::memory_order_release);
+  g_aspect_override.store(aspect_val, std::memory_order_release);
   g_bridge.store(bridge, std::memory_order_release);
-  REXLOG_INFO("[ufc-native] backend=native bridge=v{} {}", bridge->version, bridge->describe());
+  REXLOG_INFO("[ufc-native] backend=native bridge=v{} {} fill={} aspect={:.4f} shadow_factor={:.3f}",
+              bridge->version, bridge->describe(), fill_on, aspect_val, UfcNativeShadowAspectFactor());
   if (REXCVAR_GET(ufc_native_strict)) MarkGraphicsReady("native");
+}
+
+float UfcNativeShadowAspectFactor() {
+  if (!g_bridge.load(std::memory_order_relaxed)) return 1.0f;
+  if (!g_fill_screen.load(std::memory_order_relaxed)) return 1.0f;
+  double aspect = g_aspect_override.load(std::memory_order_relaxed);
+  if (aspect <= 0.1) {
+    if (auto* w = g_window.load(std::memory_order_relaxed)) {
+      const auto pw = w->GetActualPhysicalWidth();
+      const auto ph = w->GetActualPhysicalHeight();
+      if (pw > 0 && ph > 0) aspect = double(pw) / double(ph);
+    }
+  }
+  if (aspect <= 0.1) return 1.0f;
+  const double factor = aspect / (16.0 / 9.0);
+  if (factor <= 1.01) return 1.0f;
+  return static_cast<float>(factor > 2.5 ? 2.5 : factor);
+}
+
+// 1.15: Expand the 8-light arena shadow projection frustum (sub_8274CED8 -> D3DXMatrixPerspectiveFovLH sub_8238FBF8)
+// in ultrawide (>16:9) so the referee and fighters keep complete floor shadows outside the original 16:9 center box.
+// 16:9 and narrower aspects remain 100% untouched (factor == 1.0).
+extern "C" void __imp__sub_8238FBF8(PPCContext& ctx, uint8_t* base);
+REX_HOOK_RAW(sub_8238FBF8) {
+  if (uint32_t(ctx.lr) == 0x8274CFFC) {
+    const double override_expand = REXCVAR_GET(ufc_shadow_fov_expand);
+    const double factor = override_expand > 0.01 ? override_expand : double(UfcNativeShadowAspectFactor());
+    if (factor > 1.01) {
+      const double orig_fov = ctx.f1.f64;
+      const double new_fov = std::clamp(2.0 * std::atan(std::tan(orig_fov * 0.5) * factor), 0.1, 2.6);
+      static std::atomic<bool> logged{false};
+      if (!logged.exchange(true, std::memory_order_relaxed)) {
+        REXLOG_INFO("[ufc-shadow-uw] 8-light shadow projection FOV expanded: orig={:.4f} new={:.4f} factor={:.3f} aspect={:.3f} zNear={:.2f} zFar={:.2f}",
+                    orig_fov, new_fov, factor, ctx.f2.f64, ctx.f3.f64, ctx.f4.f64);
+      }
+      ctx.f1.f64 = double(float(new_fov));
+    }
+  }
+  __imp__sub_8238FBF8(ctx, base);
 }
 
 // Called by the VdSwap wrapper (fps_overlay.cpp) after the swap is written into the ring buffer.

@@ -3,6 +3,7 @@
 #include "hd_textures.h"
 
 #include <rex/cvar.h>
+#include <rex/filesystem.h>
 #include <rex/hash.h>
 #include <rex/logging.h>
 
@@ -13,11 +14,14 @@
 #include <fstream>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 
 REXCVAR_DEFINE_STRING(native_x_renderer_hd_textures, "", "NativeXRenderer",
                       "UFC3MONS: folder of an HD texture pack (empty: the game's own textures)");
 REXCVAR_DEFINE_STRING(native_x_renderer_button_icons, "", "NativeXRenderer",
                       "UFC3MONS: folder of replacement button icons, read before the HD texture pack (empty: the game's own)");
+REXCVAR_DEFINE_STRING(native_x_renderer_aspect_textures, "", "NativeXRenderer",
+                      "UFC3MONS: folder of aspect-ratio replacement textures (subfolders 21x9, 32x9)");
 REXCVAR_DEFINE_STRING(native_x_renderer_dump_textures, "", "NativeXRenderer",
                       "UFC3MONS: folder that receives the game's textures as DDS files (empty: none)");
 
@@ -34,10 +38,43 @@ constexpr uint32_t FourCC(const char (&text)[5]) {
 
 std::filesystem::path Folder(const std::string& utf8) { return std::filesystem::path(std::u8string(utf8.begin(), utf8.end())); }
 
+std::string g_aspect_profile;
+std::unordered_set<std::string> g_aspect_names;
+
+std::filesystem::path ResolveAspectFolder() {
+  if (g_aspect_profile.empty()) return {};
+  std::error_code ec;
+  const std::string cvar_dir = REXCVAR_GET(native_x_renderer_aspect_textures);
+  if (!cvar_dir.empty()) {
+    const auto p = Folder(cvar_dir) / g_aspect_profile;
+    if (std::filesystem::is_directory(p, ec)) return p;
+  }
+  const auto exe_dir = rex::filesystem::GetExecutableFolder();
+  for (const auto& candidate : {exe_dir / "aspect-textures" / g_aspect_profile,
+                                exe_dir / "assets" / "aspect-textures" / g_aspect_profile}) {
+    if (std::filesystem::is_directory(candidate, ec)) return candidate;
+  }
+  return {};
+}
+
 // The pack's files by texture name, listed once.
 const std::unordered_map<std::string, std::filesystem::path>& Pack() {
   static const auto pack = [] {
     std::unordered_map<std::string, std::filesystem::path> files;
+    if (const auto aspect_dir = ResolveAspectFolder(); !aspect_dir.empty()) {
+      std::error_code error;
+      for (std::filesystem::recursive_directory_iterator it(aspect_dir, error), end; !error && it != end;
+           it.increment(error)) {
+        if (it->path().extension() == ".dds") {
+          const std::string stem = it->path().stem().string();
+          if (files.emplace(stem, it->path()).second) g_aspect_names.insert(stem);
+        }
+      }
+      if (!g_aspect_names.empty()) {
+        REXLOG_INFO("[nxr-hd] {} aspect-ratio ({}) textures loaded from {}", g_aspect_names.size(), g_aspect_profile,
+                    aspect_dir.string());
+      }
+    }
     for (const std::string& folder : {REXCVAR_GET(native_x_renderer_button_icons), REXCVAR_GET(native_x_renderer_hd_textures)}) {
       if (folder.empty()) continue;
       std::error_code error;
@@ -128,10 +165,14 @@ void Dump(const std::filesystem::path& folder, const std::string& name, bool bc3
 
 }  // namespace
 
+void SetAspectTextureProfile(const std::string& profile) { g_aspect_profile = profile; }
+
+bool IsAspectTextureName(const std::string& name) { return !name.empty() && g_aspect_names.contains(name); }
+
 bool HdTexturesOn() {
   static const bool on =
       !REXCVAR_GET(native_x_renderer_hd_textures).empty() || !REXCVAR_GET(native_x_renderer_button_icons).empty() ||
-      !REXCVAR_GET(native_x_renderer_dump_textures).empty();
+      !REXCVAR_GET(native_x_renderer_dump_textures).empty() || !ResolveAspectFolder().empty();
   return on;
 }
 

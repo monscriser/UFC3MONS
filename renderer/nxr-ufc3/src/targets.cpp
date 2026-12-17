@@ -211,7 +211,17 @@ HostTarget* RenderTargets::Get(const GuestSurface& s, Kind kind) {
                      "x" + std::to_string(s.height) + " base " + std::to_string(s.edram_base()) +
                      (reduced ? " reduced" : shadow ? " shadow" : native ? " native" : kind == Kind::kSingle ? " single" : "");
   static const RenderScale kNativeScale;
-  const RenderScale& scale = reduced ? reduced_scale_ : shadow ? shadow_scale_ : native ? kNativeScale : scale_;
+  RenderScale scale = reduced ? reduced_scale_ : shadow ? shadow_scale_ : native ? kNativeScale : scale_;
+  // D158: only 16:9 screen-proportioned surfaces (1280x720, 640x360, 320x180, 160x90, 80x45) take the aspect scale;
+  // skin/CAF (512x256, 512x512), shadow maps (1024x1024) and cubemaps (64x64) stay uniform.
+  auto is_16_9 = [](uint32_t w, uint32_t h) {
+    if (!w || !h || w <= h) return false;
+    const double r = double(w) / double(h);
+    return r >= 1.65 && r <= 1.90;
+  };
+  if (scale.x != scale.y && (shadow || native || !is_16_9(s.width, s.height))) {
+    scale.x = scale.y;
+  }
   desc.Name = name.c_str();
   desc.Type = RESOURCE_DIM_TEX_2D;
   desc.Width = scale.HostWidth(s.width);
@@ -514,7 +524,15 @@ ResolvedTexture* ResolvedTextures::GetOrCreate(uint32_t address, uint32_t guest_
                      std::to_string(width) + "x" + std::to_string(height) + "x" + std::to_string(slices) + " at " +
                      std::to_string(address) + (shadow ? " shadow" : native ? " native" : "");
   static const RenderScale kNativeScale;
-  const RenderScale& scale = shadow ? shadow_scale_ : native ? kNativeScale : scale_;
+  RenderScale scale = shadow ? shadow_scale_ : native ? kNativeScale : scale_;
+  auto is_16_9 = [](uint32_t w, uint32_t h) {
+    if (!w || !h || w <= h) return false;
+    const double r = double(w) / double(h);
+    return r >= 1.65 && r <= 1.90;
+  };
+  if (scale.x != scale.y && (shadow || native || cube || !is_16_9(width, height))) {
+    scale.x = scale.y;
+  }
   desc.Name = name.c_str();
   // A cube is a 2D array of six faces that can also be viewed as a cube (its default view).
   desc.Type = cube ? RESOURCE_DIM_TEX_CUBE : RESOURCE_DIM_TEX_2D_ARRAY;

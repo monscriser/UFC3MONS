@@ -45,8 +45,17 @@ struct Caf {
 // method, four flags, 0, year (u16), ..., weight class at +19, minutes at +20, seconds at +21. Methods seen: 1 and 2
 // (knockouts), 5 (submission, seen on the result screen) and 7 (decision, always 5:00, all in round 3).
 constexpr uint32_t kHistory = 0x1D43C, kHistoryEntry = 28, kHistoryMax = 400;
+// Career title flags in CAFPRM.DAT (confirmed 16/12/2026 comparing saves before/after winning titles):
+// 0x554 = UFC title held, 0x555 = WFA title, 0x556 = PRIDE GP title; fight history e[13] = 0x01 (title bout),
+// 0x02 (title defense), 0x0A (PRIDE GP final), e[4] = org (0 WFA, 2 UFC, 3 PRIDE), e[19] = weight class.
+constexpr uint32_t kTitleFlags = 0x554;
 struct Record {
   uint32_t wins = 0, knockouts = 0, submissions = 0, decisions = 0, first_round = 0;
+  uint32_t ufc_divisions = 0;  // distinct weight classes where a UFC title/defense was won
+  bool ufc_champion = false;
+  bool ever_ufc_champion = false;
+  bool pride_gp_champion = false;
+  bool wfa_champion = false;
 };
 
 
@@ -111,18 +120,47 @@ inline Record History(const std::filesystem::path& file, std::initializer_list<u
                       std::initializer_list<uint8_t> submissions) {
   Record r;
   std::ifstream in(file, std::ios::binary);
-  if (!in || !in.seekg(kHistory)) return r;
+  if (!in) return r;
+  uint8_t flags[3] = {0, 0, 0};
+  if (in.seekg(kTitleFlags) && in.read(reinterpret_cast<char*>(flags), 3)) {
+    r.ufc_champion = flags[0] != 0;
+    r.wfa_champion = flags[1] != 0;
+    r.pride_gp_champion = flags[2] != 0;
+  }
+  if (!in.seekg(kHistory)) return r;
   std::string e(kHistoryEntry, '\0');
+  uint32_t div_mask = 0;
+  bool lost_last_ufc_title = false;
   for (uint32_t i = 0; i < kHistoryMax && in.read(e.data(), kHistoryEntry); ++i) {
     if (uint8_t(e[0]) == 0xFF && uint8_t(e[1]) == 0xFF) break;
-    if (e[8] != 1) continue;
+    const uint8_t org = uint8_t(e[4]);
+    const uint8_t res = uint8_t(e[8]);
     const uint8_t method = uint8_t(e[9]);
+    const uint8_t bout = uint8_t(e[13]);
+    const uint8_t wc = uint8_t(e[19]);
+    if (org == 2 && (bout == 1 || bout == 2)) {
+      if (res == 1) {
+        r.ever_ufc_champion = true;
+        lost_last_ufc_title = false;
+        if (wc < 32) div_mask |= (1u << wc);
+      } else if (res == 2) {
+        lost_last_ufc_title = true;
+      }
+    } else if (org == 3 && bout == 0x0A && res == 1) {
+      r.pride_gp_champion = true;
+    } else if (org == 0 && bout == 1 && res == 1) {
+      r.wfa_champion = true;
+    }
+    if (res != 1) continue;
     ++r.wins;
     r.first_round += e[5] == 1;
     r.decisions += method == 7;
     for (uint8_t m : knockouts) r.knockouts += method == m;
     for (uint8_t m : submissions) r.submissions += method == m;
   }
+  if (r.ever_ufc_champion && !lost_last_ufc_title) r.ufc_champion = true;
+  if (r.ufc_champion) r.ever_ufc_champion = true;
+  for (uint32_t m = div_mask; m; m &= (m - 1)) ++r.ufc_divisions;
   return r;
 }
 

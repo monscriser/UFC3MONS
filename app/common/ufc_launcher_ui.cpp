@@ -336,11 +336,17 @@ class Launcher final:public rex::ui::ImGuiDialog{
   if(source_index_!=0)original_source_=source_index_;
   std::string text="selected="+std::to_string(source_index_)+"\noriginal_source="+std::to_string(original_source_)+"\n";
   if(setup_complete_)text+="setup_complete=1\n";
-  for(int i=0;i<3;++i)text+="path"+std::to_string(i)+"="+U8(source_paths_[i])+"\n";
+  const auto base=InstallRoot().empty()?bundle_.parent_path():InstallRoot();
+  for(int i=0;i<3;++i)text+="path"+std::to_string(i)+"="+StorePortablePath(source_paths_[i],base)+"\n";
   AtomicText(RegistryDirectory()/"sources.ini",text);
  }
  void SelectSource(const fs::path& selected){
-  installation_={};prepared_=false;fs::path p=selected;if(source_index_!=2&&fs::is_regular_file(p)){if(p.filename()!="default.xex")throw std::runtime_error(L("Escolha default.xex.","Choose default.xex.","Elige default.xex."));p=p.parent_path();}
+  installation_={};prepared_=false;fs::path p=selected;
+  if(p.is_relative()){
+   const auto base=InstallRoot().empty()?bundle_.parent_path():InstallRoot();
+   p=ResolveStoredPath(U8(p),base);
+  }
+  if(source_index_!=2&&fs::is_regular_file(p)){if(p.filename()!="default.xex")throw std::runtime_error(L("Escolha default.xex.","Choose default.xex.","Elige default.xex."));p=p.parent_path();}
   if(source_index_==2){auto value=IsoInstallation(p);Register(value);installation_=value;original_=true;settings_.Load(value.game);CopySettings();saved_=settings_.Text();source_paths_[2]=p;prepared_=Missing().empty();RefreshDlc();status_.Set([&]{return std::string(std::string(L("ISO reconhecida. O jogo lê o arquivo direto. Saves e configurações ficam em ","ISO recognized. The game reads the file directly. Saves and settings are in ","ISO reconocida. El juego lee el archivo directamente. Partidas y ajustes quedan en "))+U8(value.game));});}
   else{auto hash=Hash(p/"default.xex");if(hash!=(source_index_==0?GuestSHA:OriginalSHA))throw std::runtime_error(L("O executável não corresponde à fonte escolhida.","Executable does not match the selected source.","El ejecutable no corresponde a la fuente elegida."));UseFolder(p);source_paths_[source_index_]=p;prepared_=Missing().empty();}
   std::snprintf(directory_.data(),directory_.size(),"%s",U8(source_paths_[source_index_]).c_str());RememberSource();
@@ -782,6 +788,25 @@ class Launcher final:public rex::ui::ImGuiDialog{
    graphics_options::Choice(L("Resolução","Resolution","Resolución"),&settings_.output,sizes,4);
   }
   Muted(L("Quanto maior, mais nítida a imagem e mais trabalho para a placa de vídeo.","Higher looks sharper and works the graphics card harder.","Cuanto mayor, más nítida la imagen y más trabajo para la tarjeta gráfica."));
+  if(native){
+   const char* aspects[]={
+    "16:9",
+    L("Automático (padrão)","Automatic (default)","Automático (predeterminado)"),
+    "16:10","21:9","32:9","4:3","5:4",
+    L("Personalizada","Custom","Personalizada")
+   };
+   graphics_options::Choice(L("Proporção da tela","Aspect ratio","Relación de aspecto"),&settings_.native_aspect_ratio,aspects,NativeAspectCount);
+   if(settings_.native_aspect_ratio==7){
+    ImGui::SetNextItemWidth(110.f);
+    if(ImGui::InputInt(L("Largura##aspect_w","Width##aspect_w","Ancho##aspect_w"),&settings_.native_aspect_width,0,0))
+     settings_.native_aspect_width=std::clamp(settings_.native_aspect_width,320,15360);
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(110.f);
+    if(ImGui::InputInt(L("Altura##aspect_h","Height##aspect_h","Alto##aspect_h"),&settings_.native_aspect_height,0,0))
+     settings_.native_aspect_height=std::clamp(settings_.native_aspect_height,240,15360);
+   }
+   Muted(L("Automático identifica a proporção da sua tela ao abrir. 16:9 mantém o enquadramento original; proporções maiores mostram mais da arena sem esticar os lutadores.","Automatic detects your screen aspect ratio on launch. 16:9 keeps the original framing; wider ratios show more of the arena without stretching fighters.","Automático detecta la relación de aspecto de tu pantalla al abrir. 16:9 mantiene el encuadre original; proporciones más anchas muestran más de la arena sin estirar a los luchadores."));
+  }
   // FSR 1 sits with the resolution it enlarges.
   if(native){
    graphics_options::Toggle(L("Ampliação AMD FSR 1","AMD FSR 1 upscaling","Escalado AMD FSR 1"),&settings_.native_fsr1);
@@ -1363,7 +1388,14 @@ class Launcher final:public rex::ui::ImGuiDialog{
    if(StyledButton(L("Consultar atualização","Check for update","Buscar actualización"),ImVec2(0,0),false))
     Guard([&]{OpenUpdater(bundle_,installation_.game,kDisplayVersion,"check");});
    if(StyledButton(L("Instalar atualização","Install update","Instalar actualización"),ImVec2(0,0),false))
-    Guard([&]{OpenUpdater(bundle_,installation_.game,kDisplayVersion,"apply");});
+    Guard([&]{
+#ifdef _WIN32
+     if(CanWindowsInPlaceUpdate(bundle_)){update_result_="update ...";appimage_result_.clear();ImGui::OpenPopup("###update");return;}
+#else
+     if(!RunningAppImage().empty()){update_result_="update ...";appimage_result_.clear();ImGui::OpenPopup("###update");return;}
+#endif
+     OpenUpdater(bundle_,installation_.game,kDisplayVersion,"apply");
+    });
    if(StyledButton(L("Confirmar instalação em teste","Confirm trial installation","Confirmar instalación de prueba"),ImVec2(0,0),false))
     Guard([&]{OpenUpdater(bundle_,installation_.game,kDisplayVersion,"accept");});
    if(StyledButton(L("Restaurar instalação anterior","Restore previous installation","Restaurar la instalación anterior"),ImVec2(0,0),false))
@@ -1376,9 +1408,11 @@ class Launcher final:public rex::ui::ImGuiDialog{
   ImGui::Spacing();
   struct Item{const char* pt;const char* en;const char* es;};
   static const Item items[]={
-   {"Vulkan Native agora é o renderizador padrão nas edições Original e Reborn.","Vulkan Native is now the default renderer in the Original and Reborn editions.","Vulkan Native es ahora el renderizador predeterminado en las ediciones Original y Reborn."},
-   {"Seis resoluções no Vulkan Native, de 540p a 2160p.","Six resolutions in Vulkan Native, from 540p to 2160p.","Seis resoluciones en Vulkan Native, de 540p a 2160p."},
-   {"Se uma configuração de vídeo falhar, dá para voltar à última que funcionou.","If a video setting fails, you can go back to the last one that worked.","Si un ajuste de vídeo falla, puedes volver al último que funcionó."},
+   {"Proporções de tela dinâmicas no Vulkan Native (16:9, Automático, 16:10, 21:9, 32:9, 4:3, 5:4 e personalizada), sem deformar os lutadores.","Dynamic aspect ratios in Vulkan Native (16:9, Automatic, 16:10, 21:9, 32:9, 4:3, 5:4, and custom) without stretching fighters.","Relaciones de aspecto dinámicas en Vulkan Native (16:9, Automático, 16:10, 21:9, 32:9, 4:3, 5:4 y personalizada) sin deformar a los luchadores."},
+   {"Título do lutador na apresentação pré-luta do modo Carreira e 89 novos banners em HD.","Fighter championship title on the Career pre-fight card and 89 new HD Career banners.","Título del luchador en la presentación previa del modo Carrera y 89 nuevos banners en HD."},
+   {"Correções no Vulkan Native: fim do fechamento no menu de lutador (#41), camisa da Carreira (#38/#41) e contorno suave na criação de personagem em MSAA 4x.","Vulkan Native fixes: fighter menu crash (#41), Career fighter shirt (#38/#41), and smooth character-creation edges with MSAA 4x.","Correcciones en Vulkan Native: cierre en el menú de luchador (#41), camiseta de Carrera (#38/#41) y bordes suaves al crear personaje con MSAA 4x."},
+   {"Suporte a modo portátil (portable.txt), nomes de usuário em cirílico (#40), backups e texturas HD ao lado do jogo com migração automática, e integração completa com o RecompLauncher.","Portable mode (portable.txt), Cyrillic Windows usernames (#40), save backups and HD textures next to the game with automatic migration, and full RecompLauncher integration.","Modo portátil (portable.txt), nombres de usuario en cirílico (#40), respaldos y texturas HD junto al juego con migración automática e integración completa con RecompLauncher."},
+   {"Atualizador dentro do launcher (sem janela de CMD no Windows e corrigido no Linux/ROG Ally) e janela de compilação de shaders com o tema do jogo.","In-launcher updater (no CMD window on Windows and fixed on Linux/ROG Ally) and themed shader compilation window.","Actualizador dentro del launcher (sin ventana CMD en Windows y corregido en Linux/ROG Ally) y ventana de compilación de shaders con el tema del juego."},
   };
 
 
@@ -1427,7 +1461,11 @@ class Launcher final:public rex::ui::ImGuiDialog{
   if(!auto_started_&&prepared_){auto_started_=true;
    if(!std::getenv("UFC_TEST_LAUNCHER_TAB")&&!std::getenv("UFC_SHADERS_THEN_EXIT")){
     if(!ManagedByRecompLauncher())try{auto_update_.Start(bundle_,RegistryDirectory()/"config"/"update-auto.txt",kDisplayVersion);}catch(const std::exception&){}
-#ifndef _WIN32
+#ifdef _WIN32
+    // The first open of a version the launcher updated: confirms the new installation and deletes the old backup.
+    if(!ManagedByRecompLauncher()&&fs::is_regular_file(bundle_.parent_path()/".ufc3mons-update"/"installed.json"))
+     try{appimage_accept_.Run(bundle_,RegistryDirectory()/"config"/"update-accept.txt",{"accept-win-job",U8(bundle_.parent_path()),kDisplayVersion});}catch(const std::exception&){}
+#else
     // The first open of a version the launcher updated: the old AppImage kept for going back is removed (accept-job).
     if(const auto image=RunningAppImage();!image.empty()&&fs::is_regular_file(image.parent_path()/".ufc3mons-update"/"installed.json"))
      try{appimage_accept_.Run(bundle_,RegistryDirectory()/"config"/"update-accept.txt",{"accept-job",U8(image.parent_path()),U8(image.filename()),kDisplayVersion});}catch(const std::exception&){}
@@ -1471,31 +1509,62 @@ class Launcher final:public rex::ui::ImGuiDialog{
   if(checking){const auto result=update_check_.Poll();if(!result.empty()){update_result_=result;ImGui::OpenPopup("###update");}}
  }
  void AppImageUpdateBody(){
-#ifndef _WIN32
   if(appimage_update_.Running()){const auto done=appimage_update_.Poll();if(!done.empty())appimage_result_=done;}
   const std::string now=appimage_update_.Running()?appimage_update_.Peek():appimage_result_;
   if(now.empty()){
+#ifdef _WIN32
+   Muted(L("O launcher baixa a versão nova, extrai, confere tudo e abre o launcher novo sem abrir console. A versão antiga só é apagada depois que a nova abrir. Seus saves e preferências continuam.",
+           "The launcher downloads the new version, extracts and verifies it, and opens the new launcher without a console window. The old version is only deleted after the new one opens. Your saves and preferences stay.",
+           "El launcher descarga la versión nueva, la extrae, la comprueba y abre el launcher nuevo sin consola. La versión antigua solo se borra cuando abre la nueva. Tus partidas y preferencias se conservan."));
+#else
    Muted(L("O launcher baixa a versão nova, confere, testa e troca o AppImage pelo novo com o mesmo nome (a Steam continua funcionando). Depois abre a versão nova. Seus saves e preferências continuam.",
            "The launcher downloads the new version, checks it, tests it and replaces the AppImage under the same name (Steam keeps working). Then the new version opens. Your saves and preferences stay.",
            "El launcher descarga la versión nueva, la comprueba, la prueba y reemplaza el AppImage con el mismo nombre (Steam sigue funcionando). Después abre la versión nueva. Tus partidas y preferencias se conservan."));
+#endif
    return;}
   std::istringstream line(now);std::string stage;double done=0,total=0;line>>stage>>done>>total;
   ImGui::Spacing();
+#ifdef _WIN32
+  if(stage=="staged"){
+   ImGui::TextWrapped("%s",L("Atualizado. Abrindo a versão nova...","Updated. Opening the new version...","Actualizado. Abriendo la versión nueva..."));
+   static bool swap_started=false;
+   if(!swap_started){
+    swap_started=true;
+    try{
+     Save();
+     const std::string ver=now.size()>7?Trim(now.substr(7)):"";
+     LaunchWindowsSwap(bundle_,Ready(installation_)?installation_.game:fs::path{},ver);
+     SDL_Event quit{};quit.type=SDL_EVENT_QUIT;SDL_PushEvent(&quit);
+    }catch(const std::exception& e){
+     swap_started=false;
+     appimage_result_=std::string("error ")+e.what();
+    }
+   }
+   return;}
+#else
   if(stage=="ok"){
    ImGui::TextWrapped("%s",L("Atualizado. Abrindo a versão nova...","Updated. Opening the new version...","Actualizado. Abriendo la versión nueva..."));
-   static int frames=0;if(++frames>20){frames=0;Save();RelaunchAppImage(RunningAppImage());appimage_result_="error The new version could not be opened. Open the AppImage again.";}
+   static bool relaunch_scheduled=false;
+   if(!relaunch_scheduled){
+    relaunch_scheduled=true;
+    Save();
+    ScheduleRelaunchAppImage(RunningAppImage());
+    SDL_Event quit{};quit.type=SDL_EVENT_QUIT;SDL_PushEvent(&quit);
+   }
    return;}
+#endif
   if(stage=="current"){ImGui::TextWrapped(L("Você já está na versão mais recente (%s).","You have the latest version (%s).","Ya tienes la versión más reciente (%s)."),kDisplayVersion);return;}
   if(stage=="error"){
    ImGui::TextWrapped("%s",L("A atualização não terminou. Nada mudou: a versão atual continua instalada.","The update did not finish. Nothing changed: the current version is still installed.","La actualización no terminó. Nada cambió: la versión actual sigue instalada."));
    Muted(now.size()>6?now.substr(6).c_str():"");return;}
   char text[160];float fraction=0;
   if(stage=="download"&&total>0){std::snprintf(text,sizeof text,L("Baixando: %.0f / %.0f MB","Downloading: %.0f / %.0f MB","Descargando: %.0f / %.0f MB"),done/1048576,total/1048576);fraction=float(done/total);}
+  else if(stage=="extract"&&total>0){std::snprintf(text,sizeof text,L("Extraindo: %.0f / %.0f","Extracting: %.0f / %.0f","Extrayendo: %.0f / %.0f"),done,total);fraction=float(done/total);}
+  else if(stage=="verify"){std::snprintf(text,sizeof text,"%s",L("Conferindo os arquivos...","Verifying files...","Comprobando archivos..."));fraction=1;}
   else if(stage=="test"){std::snprintf(text,sizeof text,"%s",L("Testando a versão nova...","Testing the new version...","Probando la versión nueva..."));fraction=1;}
   else if(stage=="install"){std::snprintf(text,sizeof text,"%s",L("Instalando...","Installing...","Instalando..."));fraction=1;}
   else std::snprintf(text,sizeof text,"%s",L("Procurando a versão nova...","Looking for the new version...","Buscando la versión nueva..."));
   ImGui::ProgressBar(fraction,ImVec2(ImGui::GetFontSize()*24,0),text);
-#endif
  }
  void UpdatePopup(){
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,ImVec2(18,14));
@@ -1505,8 +1574,11 @@ class Launcher final:public rex::ui::ImGuiDialog{
    const bool available=update_result_.starts_with("update ");
    if(available){
     const auto version=update_result_.substr(7);
-    ImGui::TextWrapped(L("A versão %s está disponível. Você está na %s.","Version %s is available. You have %s.","La versión %s está disponible. Tienes la %s."),version.c_str(),kDisplayVersion);
-#ifndef _WIN32
+    if(version!="...")
+     ImGui::TextWrapped(L("A versão %s está disponível. Você está na %s.","Version %s is available. You have %s.","La versión %s está disponible. Tienes la %s."),version.c_str(),kDisplayVersion);
+#ifdef _WIN32
+    if(CanWindowsInPlaceUpdate(bundle_)){AppImageUpdateBody();}else
+#else
     if(!RunningAppImage().empty()){AppImageUpdateBody();}else
 #endif
     Muted(L("Para atualizar, o launcher fecha e a atualização abre numa janela. Seus saves e preferências continuam.",
@@ -1524,7 +1596,25 @@ class Launcher final:public rex::ui::ImGuiDialog{
    ImGui::Spacing();
    if(available){
     ImGui::BeginDisabled(Busy());
-#ifndef _WIN32
+#ifdef _WIN32
+    if(CanWindowsInPlaceUpdate(bundle_)){
+     const bool working=appimage_update_.Running();
+     const bool finishing=appimage_result_.starts_with("staged ");
+     ImGui::BeginDisabled(working||finishing);
+     if(StyledButton(appimage_result_.starts_with("error ")?L("Tentar de novo","Try again","Intentar de nuevo"):L("Atualizar agora","Update now","Actualizar ahora"),ImVec2(0,34),true))Guard([&]{
+      Save();appimage_result_.clear();
+      std::vector<std::string> args{"apply-win-stage",U8(bundle_.parent_path()),kDisplayVersion,U8(RegistryDirectory()/"config"/"update-apply.txt")};
+      if(Ready(installation_))args.push_back(U8(Storage(installation_.game)/"game.lock"));
+      appimage_update_.Run(bundle_,RegistryDirectory()/"config"/"update-apply.txt",args);
+     });
+     ImGui::EndDisabled();
+     ImGui::SameLine();
+     ImGui::BeginDisabled(working||finishing);
+     if(StyledButton(L("Agora não","Not now","Ahora no"),ImVec2(0,34),false))ImGui::CloseCurrentPopup();
+     ImGui::EndDisabled();
+     ImGui::EndPopup();ImGui::PopStyleVar();return;
+    }
+#else
     if(const auto image=RunningAppImage();!image.empty()){
      // Linux AppImage (as SavageWindRecomp): the update runs hidden while this window shows it, then the new one opens.
      const bool working=appimage_update_.Running();
@@ -1866,6 +1956,47 @@ class Launcher final:public rex::ui::ImGuiDialog{
    }}
   // Cheats are read by the running game from cheats.ini, so they are written even while it runs.
   {auto cheats=CheatsText(settings_);if(cheats!=saved_cheats_){Guard([&]{AtomicText(CheatsFile(),cheats);saved_cheats_=cheats;});}}
+  if(static const bool shaders_only=std::getenv("UFC_SHADERS_THEN_EXIT")!=nullptr;shaders_only){
+   if(precompiling_)PollPrecompile();
+   ImGui::SetNextWindowPos(ImVec2(0,0),ImGuiCond_Always);
+   ImGui::SetNextWindowSize(io.DisplaySize,ImGuiCond_Always);
+   ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,0);
+   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,ImVec2(0,0));
+   ImGui::PushStyleColor(ImGuiCol_WindowBg,ImVec4(.055f,.063f,.078f,1));
+   if(ImGui::Begin("##ShaderProgressOnly",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoResize|ImGuiWindowFlags_NoSavedSettings)){
+    auto* draw=ImGui::GetWindowDrawList();
+    const float cw=std::min(620.f,io.DisplaySize.x-24.f),ch=166.f;
+    const ImVec2 p((io.DisplaySize.x-cw)*.5f,(io.DisplaySize.y-ch)*.5f);
+    draw->AddRectFilled(p,ImVec2(p.x+cw,p.y+ch),IM_COL32(19,22,26,255),4.f);
+    draw->AddRect(p,ImVec2(p.x+cw,p.y+ch),IM_COL32(46,51,61,255),4.f);
+    draw->AddRectFilled(ImVec2(p.x+1,p.y+1),ImVec2(p.x+cw-1,p.y+5),IM_COL32(226,35,52,255));
+    ImGui::SetCursorScreenPos(ImVec2(p.x+28,p.y+22));
+    PushSize(2);ImGui::TextColored(ImVec4(.96f,.96f,.97f,1),"UFC3MONS");ImGui::PopFont();
+    ImGui::SetCursorScreenPos(ImVec2(p.x+28,p.y+56));
+    ImGui::TextColored(ImVec4(.77f,.79f,.84f,1),"%s",L("Compilando os shaders para a sua placa (só na primeira vez)","Compiling the shaders for your GPU (first time only)","Compilando los shaders para tu tarjeta (solo la primera vez)"));
+    const ImVec2 bar_min(p.x+28,p.y+96),bar_max(p.x+cw-28,p.y+114);
+    draw->AddRectFilled(bar_min,bar_max,IM_COL32(28,32,42,255),3.f);
+    const float bw=bar_max.x-bar_min.x;
+    if(precompile_total_>0){
+     const float frac=std::clamp(float(precompile_done_)/float(precompile_total_),0.f,1.f);
+     draw->AddRectFilled(bar_min,ImVec2(bar_min.x+bw*frac,bar_max.y),IM_COL32(226,35,52,255),3.f);
+    }else{
+     const float seg=bw*.25f,pos=std::fmod(float(ImGui::GetTime())*220.f,bw+seg)-seg;
+     const float x0=std::max(bar_min.x,bar_min.x+pos),x1=std::min(bar_max.x,bar_min.x+pos+seg);
+     if(x1>x0)draw->AddRectFilled(ImVec2(x0,bar_min.y),ImVec2(x1,bar_max.y),IM_COL32(226,35,52,255),3.f);
+    }
+    char count[160];
+    if(precompile_total_>0)std::snprintf(count,sizeof count,L("%d de %d (%d%%)","%d of %d (%d%%)","%d de %d (%d%%)"),precompile_done_,precompile_total_,precompile_done_*100/precompile_total_);
+    else std::snprintf(count,sizeof count,"...");
+    const float tw=ImGui::CalcTextSize(count).x;
+    ImGui::SetCursorScreenPos(ImVec2(bar_max.x-tw,p.y+122));
+    ImGui::TextColored(ImVec4(.60f,.64f,.70f,1),"%s",count);
+   }
+   ImGui::End();
+   ImGui::PopStyleColor();
+   ImGui::PopStyleVar(2);
+   return;
+  }
   // Ally fix: the launcher was laid out for ~1350x990; in a smaller window (Steam Deck/Ally game mode,
   // a small desktop window) the fixed 16/21/28 px fonts looked too big and text spilled out of the
   // boxes. Fonts now shrink with the window (never grow, never below 78%). Boxes keep their sizes, so
@@ -1933,6 +2064,7 @@ class Launcher final:public rex::ui::ImGuiDialog{
  public:
  ~Launcher()override{if(preparation_.valid())preparation_.wait();if(dlc_job_.valid())dlc_job_.wait();}
  Launcher(rex::ui::ImGuiDrawer* drawer,rex::ui::ImmediateDrawer* texture_drawer,fs::path bundle):ImGuiDialog(drawer),texture_drawer_(texture_drawer),bundle_(std::move(bundle)){
+  SetInstallRoot(bundle_.parent_path());
   for(auto* font:drawer->GetIO().Fonts->Fonts){
    if(std::string_view(font->GetDebugName())=="UFC3MONS Display"){display_font_=font;break;}
   }
@@ -1954,7 +2086,8 @@ class Launcher final:public rex::ui::ImGuiDialog{
     prepared_=Missing().empty();
    }
   }catch(const std::exception& e){ShowError(e);}
-  for(int i=0;i<3;++i)if(remembered.contains("path"+std::to_string(i)))source_paths_[i]=Path(remembered["path"+std::to_string(i)]);
+  const auto path_base=InstallRoot().empty()?bundle_.parent_path():InstallRoot();
+  for(int i=0;i<3;++i)if(remembered.contains("path"+std::to_string(i)))source_paths_[i]=ResolveStoredPath(remembered["path"+std::to_string(i)],path_base);
   int remembered_selection=source_index_;
   if(remembered.contains("selected")){
    try{remembered_selection=std::clamp(std::stoi(remembered["selected"]),0,2);}catch(...){}

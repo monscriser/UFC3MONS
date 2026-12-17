@@ -446,6 +446,27 @@ ISampler* Textures::FindSampler(const xenos::xe_gpu_texture_fetch_t& fetch,
     aniso = xenos::AnisoFilter(uint32_t(aniso) - 1);
   }
   xenos::BorderColor border = fetch.border_color;
+  // D158: UFC 3's 512x512 k_16_16_FLOAT variance shadow map uses clamp-to-edge, which smears a
+  // border shadow pixel horizontally across the extra ultrawide area whenever a fighter or referee
+  // steps to the edge of the 16:9 shadow frustum. Clamp to white border (depth=1.0 = unshadowed).
+  if (fetch.format == xenos::TextureFormat::k_16_16_FLOAT &&
+      (fetch.size_2d.width + 1u) == 512u && (fetch.size_2d.height + 1u) == 512u &&
+      clamp_x == xenos::ClampMode::kClampToEdge && clamp_y == xenos::ClampMode::kClampToEdge) {
+    clamp_x = xenos::ClampMode::kClampToBorder;
+    clamp_y = xenos::ClampMode::kClampToBorder;
+    border = xenos::BorderColor::k_ABGR_White;
+  }
+  // D158: UFC 3's 256x256 k_8 resolved floor-shadow buffer (cleared to 0 = unshadowed) uses
+  // clamp-to-edge, smearing the referee's/fighter's shadow across the extra ultrawide canvas
+  // whenever they stand near the edge of the shadow frustum. Clamp to black border (0 = unshadowed).
+  if (fetch.format == xenos::TextureFormat::k_8 &&
+      (fetch.size_2d.width + 1u) == 256u && (fetch.size_2d.height + 1u) == 256u &&
+      clamp_x == xenos::ClampMode::kClampToEdge && clamp_y == xenos::ClampMode::kClampToEdge &&
+      MayReadResolve(fetch)) {
+    clamp_x = xenos::ClampMode::kClampToBorder;
+    clamp_y = xenos::ClampMode::kClampToBorder;
+    border = xenos::BorderColor::k_ABGR_Black;
+  }
 
   uint64_t key = uint64_t(clamp_x) | uint64_t(clamp_y) << 3 | uint64_t(clamp_z) << 6 | uint64_t(mag) << 9 |
                  uint64_t(min) << 11 | uint64_t(mip) << 13 | uint64_t(aniso) << 15 | uint64_t(border) << 18 |

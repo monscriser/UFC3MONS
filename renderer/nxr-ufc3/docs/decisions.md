@@ -5155,3 +5155,55 @@ copies those that differ. The log says so ("read where a resolve was", and total
 D148 asks whether the guest can access each page before writing it, but the game may free the page between the question and
 the copy: the Original's Exhibition crashed there once in the 1.14 tests (0xC0000005 writing, `ReadBackMemExport`). The
 copy goes through WriteProcessMemory (process_vm_writev on Linux), which fails for such a page; it is counted as skipped.
+
+## D155 — Retired binding sets recycle their shader resource bindings (2026-12-16, UFC3MONS)
+
+In long sessions, `PipelineCache::ReleaseSets` (D111) destroyed dozens of `BindingSet`s every 600 frames and `FindSet`
+created new ones. Each destruction freed an individual `VkDescriptorSet` from DiligentCore's main descriptor pool
+(`VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT`). On AMD's Windows driver (`amdvlk64.dll` 31.0.21925.1001, issue #41),
+that allocate/free churn triggered a null-pointer write (`0xC0000005`, target `0x8`) inside `vkAllocateDescriptorSets`
+(`ufc3-crash-20261213-170844.dmp`, frame 503400; same point in Original at frame 194715 when opening the fighter menu).
+
+Once a retired `BindingSet` is at least 16 frames past its last use (normal expiry is 600 frames), `ReleaseSets` now clears
+its texture and sampler variables with `SET_SHADER_RESOURCE_FLAG_ALLOW_OVERWRITE` (still releasing VRAM) and moves its
+`IShaderResourceBinding` into a reuse list (`free_signature_srbs_` for D131 signature pipelines, `Pipeline::free_srbs`
+otherwise). `FindSet` reuses those bindings with `SET_SHADER_RESOURCE_FLAG_ALLOW_OVERWRITE` instead of allocating new
+descriptor sets, eliminating per-set `vkFreeDescriptorSets` churn during play.
+
+## D156 — Memexport ranges are clamped to the 512 MB guest physical space (2026-12-16, UFC3MONS)
+
+UFC 3 compresses created fighters' textures (skin, shirt, shorts) to DXT via pixel-shader `memexport` and declares a
+generous 16 MB stream size (`0x1000000`). When the destination buffer is allocated near the top of the 512 MB physical RAM
+(e.g. `0x1f3c9000` in issue #41), `address + size_bytes` exceeds `SharedMemory::kBufferSize` (`0x20000000`), causing
+`GuestMemory::RequestRange` to return `false` and `DrawInternal` to abort the entire DXT export draw, leaving the Career
+fighter's shirt or skin black or corrupted.
+
+`memexport_ranges_` is now clamped to `SharedMemory::kBufferSize - address` immediately after `AddMemExportRanges`, keeping
+`RequestRange`, `ReadBackMemExport`, and `MemExportWritten` within valid physical memory bounds.
+
+## D157 — Menu/CAF 3D fighter composites blend by their antialiased alpha (2026-12-16, UFC3MONS)
+
+On UFC 3's Character Creation (CAF) screen, the 3D fighter is drawn into a 1280x720 target cleared to alpha 0, resolved
+via D141 (`caller 0x82761590`, `flags 0x0`), and then composited over the menu background using opaque blending
+(`ONE, ZERO`) and a binary alpha test (`alpha >= 0.251`). That hard cutoff discarded partial MSAA 4x and SMAA edge
+coverage, leaving a jagged staircase silhouette even with MSAA 4x enabled.
+
+When a draw composites a D141-resolved `menu_picture` with opaque blend and `alpha_test >= 0.05` (no depth write),
+NativeXRenderer now blends it by `SRC_ALPHA / INV_SRC_ALPHA` with `alpha_reference = 0.01`, preserving smooth MSAA/SMAA
+edges against the menu background in both Reborn and Original.
+
+## D158 — Dynamic aspect ratios (Hor+/Vert+) in Vulkan Native (2026-12-16, UFC3MONS)
+
+UFC 3's 3D scenes can render at arbitrary aspect ratios (32:9, 21:9, 16:10, 4:3, 5:4, custom, or automatic output
+ratio) via `native_x_renderer_fill_screen` and `native_x_renderer_aspect` without distorting fighters or HUD:
+
+1. **Non-16:9 targets stay uniform (`targets.cpp`):** only render targets and resolve textures with a 16:9-like
+   guest aspect (`1.65 <= w/h <= 1.90`, e.g. `1280x720` down to `80x45`) receive per-axis scaling (`scale.x != scale.y`).
+   Auxiliary targets such as CAF/skin atlases (`512x256`, `512x512`), shadow maps (`1024x1024`), and cubemaps (`64x64`)
+   keep uniform scaling (`scale.y`) so skin compositing and shadows are never stretched or corrupted.
+2. **Full-screen quad detection (`draw.cpp`):** UFC 3's post-process and final composite quads use `kQuadList` (`prim=13`)
+   with `!vte.vport_x_scale_ena`, not `kRectangleList`. Classifying those draws as screen quads ensures scene-sampling
+   post-process passes span the full wide target (`0..W`) while 2D HUD/menu overlays remain centered inside the 16:9 box.
+3. **Hor+ / Vert+ camera projection (`draw.cpp`):** 3D perspective draws scale `P00` by `1 / aspect_factor` for wider
+   screens (Hor+) or `P11` by `aspect_factor` for taller screens (Vert+), keeping fighter proportions identical to 16:9
+   while revealing additional arena content on the sides. Validated live at 32:9 (`3840x1080`) with zero distortion.

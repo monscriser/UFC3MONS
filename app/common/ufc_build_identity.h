@@ -6,7 +6,7 @@
 #include <sstream>
 #include <string>
 #ifndef UFC3MONS_VERSION
-#define UFC3MONS_VERSION "1.14"
+#define UFC3MONS_VERSION "1.15"
 #endif
 #ifndef UFC3MONS_BUILD_ID
 #define UFC3MONS_BUILD_ID "UFC3MONS-" UFC3MONS_VERSION "-parallel"

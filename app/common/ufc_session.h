@@ -6,6 +6,7 @@
 #include "ufc_achievement_state.h"
 #include "ufc_button_icons.h"
 #include "ufc_hd_textures.h"
+#include "ufc_mods.h"
 #include "ufc_save_backup.h"
 #include <atomic>
 #include <thread>
@@ -27,14 +28,95 @@ inline void ForwardSignal(int value){if(signal_child>0)kill(signal_child,value);
 inline void InstallSignalForwarding(){signal(SIGTERM,ForwardSignal);signal(SIGINT,ForwardSignal);}
 #endif
 inline std::string Stamp(){auto now=std::chrono::system_clock::now();auto t=std::chrono::system_clock::to_time_t(now);std::ostringstream out;out<<std::put_time(std::localtime(&t),"%Y%m%d-%H%M%S")<<'-'<<std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();return out.str();}
-// Save backups (user decisions 11/12/2026, RecompLauncher plan): a visible folder beside the game folder (or the ISO),
-// so it survives an uninstall; Storage(game)/backups when the player cannot write there (for example Program Files).
+inline bool FolderWritable(const fs::path& dir){
+ std::error_code e;fs::create_directories(dir,e);
+ if(e)return false;
+ const auto probe=dir/".ufc3mons-write-test";
+ bool writable=false;{std::ofstream test(probe);writable=bool(test);}
+ fs::remove(probe,e);
+ return writable;
+}
+inline bool IsOwnedBackupZip(const fs::path& filename){
+ const auto name=U8(filename);
+ if(filename.extension()!=".zip")return false;
+ return name.rfind("save-",0)==0||name.rfind("ufc3-save-",0)==0;
+}
+inline fs::path UniqueBackupDestination(const fs::path& dst){
+ std::error_code e;
+ const auto stem=U8(dst.stem()),ext=U8(dst.extension());
+ for(int i=1;i<1000;++i){
+  const auto candidate=dst.parent_path()/Path(stem+"-migrated-"+std::to_string(i)+ext);
+  if(!fs::exists(candidate,e))return candidate;
+ }
+ return dst.parent_path()/Path(stem+"-migrated-"+Stamp()+ext);
+}
+// Copies a file safely, checks size and SHA-256, and removes the old copy only after verification.
+// If a file with the same name and different content already exists at destination, keeps both under a unique name.
+inline bool MoveFileVerified(const fs::path& src,fs::path dst){
+ std::error_code e;
+ if(fs::equivalent(src,dst,e))return true;
+ if(fs::exists(dst,e)){
+  if(fs::file_size(src,e)==fs::file_size(dst,e)&&!e){
+   const auto h1=Hash(src),h2=Hash(dst);
+   if(!h1.empty()&&h1==h2){fs::remove(src,e);return true;}
+  }
+  dst=UniqueBackupDestination(dst);
+ }
+ fs::create_directories(dst.parent_path(),e);if(e)return false;
+ fs::rename(src,dst,e);
+ if(!e)return true;
+ // Cross-device move: verify free space -> copy -> verify size + SHA-256 -> atomic rename -> remove source.
+ const auto src_size=fs::file_size(src,e);if(e)return false;
+ const auto sp=fs::space(dst.parent_path(),e);
+ if(!e&&sp.available<src_size+4ULL*1024ULL*1024ULL)return false;
+ const auto src_hash=Hash(src);if(src_hash.empty())return false;
+ auto tmp=dst;tmp+=".new";
+ fs::copy_file(src,tmp,fs::copy_options::overwrite_existing,e);
+ if(e||fs::file_size(tmp,e)!=src_size||e||Hash(tmp)!=src_hash){fs::remove(tmp,e);return false;}
+#ifdef _WIN32
+ if(!MoveFileExW(tmp.c_str(),dst.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){fs::remove(tmp,e);return false;}
+#else
+ fs::rename(tmp,dst,e);if(e){fs::remove(tmp,e);return false;}
+#endif
+ if(fs::file_size(dst,e)!=src_size||e||Hash(dst)!=src_hash)return false;
+ fs::remove(src,e);
+ return true;
+}
+inline void MigrateSaveBackups(const fs::path& old_dir,const fs::path& new_dir){
+ std::error_code e;
+ if(old_dir.empty()||new_dir.empty()||!fs::is_directory(old_dir,e))return;
+ if(fs::equivalent(old_dir,new_dir,e))return;
+ for(fs::directory_iterator it(old_dir,e),end;!e&&it!=end;it.increment(e)){
+  if(!it->is_regular_file(e)||!IsOwnedBackupZip(it->path().filename()))continue;
+  MoveFileVerified(it->path(),new_dir/it->path().filename());
+ }
+ if(fs::is_empty(old_dir,e)&&!e)fs::remove(old_dir,e);
+}
+// Save backups (1.15): for a folder install, inside the game folder next to default.xex;
+// for an ISO install, next to the ISO file. RecompLauncher keeps backups inside {data} (Storage).
+// Falls back to Storage(game)/backups if the preferred folder is not writable.
 inline fs::path SaveBackupFolder(const Installation& installation){
- const auto base=(installation.iso.empty()?installation.game:installation.iso).lexically_normal();
- const auto beside=(base.has_filename()?base:base.parent_path()).parent_path()/"UFC3MONS - Backups de save";
- std::error_code e;fs::create_directories(beside,e);
- if(!e){const auto probe=beside/".write-test";bool writable=false;{std::ofstream test(probe);writable=bool(test);}if(writable){fs::remove(probe,e);return beside;}}
- return Storage(installation.game)/"backups";
+ const auto internal_backups=Storage(installation.game)/"backups";
+ if(ManagedByRecompLauncher()){
+  std::error_code e;fs::create_directories(internal_backups,e);
+  return internal_backups;
+ }
+ const auto game_norm=installation.game.lexically_normal();
+ const auto target=installation.iso.empty()
+  ? (game_norm.has_filename()?game_norm:game_norm.parent_path())/"UFC3MONS - Backups de save"
+  : installation.iso.lexically_normal().parent_path()/"UFC3MONS - Backups de save";
+ if(FolderWritable(target)){
+  if(installation.iso.empty()){
+   // Migrate backups previously stored outside the game folder (1.13/1.14 layout).
+   const auto old_outside=(game_norm.has_filename()?game_norm:game_norm.parent_path()).parent_path()/"UFC3MONS - Backups de save";
+   MigrateSaveBackups(old_outside,target);
+  }
+  // Also migrate backups previously stored in internal Storage(game)/backups.
+  MigrateSaveBackups(internal_backups,target);
+  return target;
+ }
+ std::error_code e;fs::create_directories(internal_backups,e);
+ return internal_backups;
 }
 // The backups listed newest first (the F1 picks one with the controller: no file dialog in Steam Game Mode).
 inline std::vector<fs::path> SaveBackups(const Installation& installation){
@@ -54,7 +136,7 @@ inline void ApplyPendingSaveRestore(const Installation& installation){
   save_backup::Restore(Storage(installation.game)/"user",zip,SaveBackupFolder(installation),"save-before-restore-"+Stamp()+".zip");
  }catch(const std::exception&){}  // not a backup made here, or gone: the save stays as it is
 }
-// A light backup at each game start, the 5 newest kept (save-auto-*.zip); the player's own backups are never removed.
+// A light backup at each game start, the 2 newest kept (save-auto-*.zip); manual backups and save-before-restore-* are never removed.
 inline void AutoSaveBackup(const Installation& installation){
  const auto user=Storage(installation.game)/"user";std::error_code e;
  if(!fs::is_directory(user,e))return;
@@ -62,7 +144,7 @@ inline void AutoSaveBackup(const Installation& installation){
   const auto folder=SaveBackupFolder(installation);
   save_backup::Backup(user,folder,"save-auto-"+Stamp()+".zip");
   std::vector<fs::path> autos;for(const auto& zip:SaveBackups(installation))if(zip.filename().string().rfind("save-auto-",0)==0)autos.push_back(zip);
-  for(size_t i=5;i<autos.size();++i)fs::remove(autos[i],e);
+  for(size_t i=2;i<autos.size();++i)fs::remove(autos[i],e);
  }catch(const std::exception&){}  // no save yet, or the folder is read-only: the game starts anyway
 }
 inline fs::path GameBinary(const fs::path& bundle,bool original=false){
@@ -239,7 +321,7 @@ class Session{
   args.push_back(std::string("--ufc_texture_set_cache=")+(texture_cache?"true":"false"));
   args.push_back(std::string("--ufc_present_parameter_diagnostics=")+((write_logs&&!native)||diagnostics_?"true":"false"));
 
-  if(native) AppendNativeResolutionArguments(args,settings.native_internal,settings.native_fsr1,settings.native_present_mode);
+  if(native) AppendNativeResolutionArguments(args,settings.native_internal,settings.native_fsr1,settings.native_present_mode,settings.native_aspect_ratio,settings.native_aspect_width,settings.native_aspect_height);
   else AppendResolutionArguments(args,settings.output,settings.fsr1);
   args.push_back(std::string("--ufc_exclusive_fullscreen=")+(settings.exclusive_fullscreen?"true":"false"));
   if(native)args.push_back("--native_x_renderer_antialiasing="+upscalers::Argument(settings.antialiasing,settings.upscaling));
@@ -276,6 +358,9 @@ class Session{
   args.push_back("--ufc_adaptive_rate=true");
   // P14.9 Mods tab: enabled files in <storage>/mods replace the game's files (read-only redirect).
   args.push_back("--ufc_mods_dir="+U8(Storage(installation.game)/"mods"));
+  if(const auto hmm_db=DiscoverHmmModsDb(bundle,installation.game);!hmm_db.empty()){
+   args.push_back("--ufc_hmm_mods_db="+U8(hmm_db));
+  }
   args.push_back(std::string("--ufc_full_training_rewards=")+(settings.full_training_rewards?"true":"false"));
   args.push_back(std::string("--ufc_full_technique_rewards=")+(settings.full_technique_rewards?"true":"false"));
   args.push_back(std::string("--ufc_max_skill_training=")+(settings.max_skill_training?"true":"false"));

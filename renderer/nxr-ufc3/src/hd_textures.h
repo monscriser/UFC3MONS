@@ -18,6 +18,8 @@
 namespace native_x_renderer {
 
 bool HdTexturesOn();
+void SetAspectTextureProfile(const std::string& profile);
+bool IsAspectTextureName(const std::string& name);
 
 // Writes the texture (BC1, or BC3 with `bc3`) to the extraction folder, and returns its name if the pack replaces it, or
 // an empty string.

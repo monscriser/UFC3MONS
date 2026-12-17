@@ -74,4 +74,47 @@ inline void RemoveMod(const fs::path& game,const fs::path& relative){
  for(auto dir=target.parent_path();dir!=root&&fs::is_empty(dir,e);dir=dir.parent_path())fs::remove(dir,e);
  SetModEnabled(game,relative,true);
 }
+// Reads ModsDbIni from a Hedge Mod Manager / RecompLauncher cpkredir.ini file.
+inline fs::path ReadCpkRedirModsDb(const fs::path& cpkredir){
+ std::error_code e;if(!fs::is_regular_file(cpkredir,e))return {};
+ std::istringstream in(ReadText(cpkredir));std::string line,sec;
+ while(std::getline(in,line)){
+  while(!line.empty()&&(line.back()=='\r'||line.back()==' '||line.back()=='\t'))line.pop_back();
+  size_t s=0;while(s<line.size()&&(line[s]==' '||line[s]=='\t'))++s;
+  line=line.substr(s);
+  if(line.empty()||line[0]==';'||line[0]=='#')continue;
+  if(line.front()=='['&&line.back()==']'){sec=Lower(line.substr(1,line.size()-2));continue;}
+  if(sec!="cpkredir")continue;
+  const auto eq=line.find('=');if(eq==std::string::npos)continue;
+  auto k=Lower(line.substr(0,eq));while(!k.empty()&&(k.back()==' '||k.back()=='\t'))k.pop_back();
+  if(k!="modsdbini")continue;
+  auto v=line.substr(eq+1);size_t vs=0;while(vs<v.size()&&(v[vs]==' '||v[vs]=='\t'))++vs;v=v.substr(vs);
+  if(v.size()>=2&&v.front()=='"'&&v.back()=='"')v=v.substr(1,v.size()-2);
+  if(v.empty())return {};
+  auto p=Path(v);if(p.is_relative())p=cpkredir.parent_path()/p;
+  if(fs::is_regular_file(p,e))return p;
+ }
+ return {};
+}
+// Locates ModsDB.ini managed by RecompLauncher (HMM loader) or Hedge Mod Manager.
+inline fs::path DiscoverHmmModsDb(const fs::path& bundle,const fs::path& game){
+ std::error_code e;
+ const auto install=bundle.parent_path();
+ if(auto db=ReadCpkRedirModsDb(install/"cpkredir.ini");!db.empty())return db;
+#ifdef _WIN32
+ if(auto appdata=EnvPath(L"APPDATA");!appdata.empty()){
+  if(auto db=ReadCpkRedirModsDb(appdata/"UFC3MONS"/"cpkredir.ini");!db.empty())return db;
+ }
+#else
+ if(auto cfg=EnvPath("XDG_CONFIG_HOME");!cfg.empty()){
+  if(auto db=ReadCpkRedirModsDb(cfg/"UFC3MONS"/"cpkredir.ini");!db.empty())return db;
+ }else if(auto home=EnvPath("HOME");!home.empty()){
+  if(auto db=ReadCpkRedirModsDb(home/".config"/"UFC3MONS"/"cpkredir.ini");!db.empty())return db;
+ }
+#endif
+ for(const auto& candidate:{install/"mods"/"ModsDB.ini",ModsDir(game)/"ModsDB.ini"}){
+  if(fs::is_regular_file(candidate,e))return candidate;
+ }
+ return {};
+}
 }

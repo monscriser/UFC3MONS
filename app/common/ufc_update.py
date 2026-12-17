@@ -66,6 +66,10 @@ try {
     $info.FileName = Join-Path $folder 'python.exe'
     $info.Arguments = $env:UFC3MONS_UPDATE_WORKER_ARGS
     $info.UseShellExecute = $false
+    if ($env:UFC3MONS_UPDATE_HIDDEN -eq '1') {
+        $info.CreateNoWindow = $true
+        $info.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
+    }
     $worker = [Diagnostics.Process]::Start($info)
     try {
         $worker.WaitForExit()
@@ -247,6 +251,8 @@ def managed(name, target, entry):
          or (parts[1] == "update-runtime" and len(parts) == 3 and WINDOWS_RUNTIME_FILE.fullmatch(parts[2]))
          or (parts[1] == "shaders" and len(parts) == 4 and parts[2] == "windows"
              and Path(name).suffix in (".xpso", ".xsh"))
+         or (parts[1] == "aspect-textures" and len(parts) == 4 and parts[2] in ("21x9", "32x9")
+             and Path(name).suffix.lower() == ".dds")
          or name == "data/shaders/native/5451087D.pipelines")
     )
 
@@ -550,13 +556,191 @@ def accept_job(root, entry, version):
         transaction.accept(version)
 
 
+def apply_win_stage(root, current, status, game_lock=None, opener=open_release):
+    """Windows hidden stage (no CMD): downloads, extracts and verifies the update into .ufc3mons-update/stage
+    while the old launcher stays open and displays progress from `status`. Writes:
+      check 0 0 | download <done> <total> | extract <step> <total> | verify 0 0
+      staged <version> | current | error <text>"""
+    def write(text):
+        staged = status.with_name(status.name + ".new")
+        staged.write_text(text, encoding="utf-8")
+        os.replace(staged, status)
+    last = [0.0]
+
+    def progress(done, total, _rate=0):
+        if time.monotonic() - last[0] >= 0.25 or done == total:
+            last[0] = time.monotonic()
+            write(f"download {done} {total}")
+
+    try:
+        write("check 0 0")
+        transaction = Transaction(root, "windows-x86_64-compat", "UFC3.exe")
+        with lock(transaction.root / ".ufc3mons-update.lock"), \
+                (lock(game_lock) if game_lock and game_lock.parent.is_dir() else contextlib.nullcontext()):
+            if exists(transaction.work):
+                if exists(transaction.work / "installed.json"):
+                    transaction.accept(current)
+                elif not exists(transaction.journal):
+                    transaction.check_owner()
+                    shutil.rmtree(transaction.work)
+                require(not exists(transaction.work), "A previous update needs recovery")
+            selected = select_release(current, "windows-x86_64-compat", opener)
+            if not selected:
+                write("current")
+                return
+            version, _notes, package, payload_asset = selected
+            old = inventory(transaction.root, package_inventory(package["previous"][current], "windows-x86_64-compat", "UFC3.exe"),
+                            "windows-x86_64-compat", "UFC3.exe")
+            new = inventory(transaction.root, package_inventory(package["files"], "windows-x86_64-compat", "UFC3.exe"),
+                            "windows-x86_64-compat", "UFC3.exe")
+            transaction.check_stable_entries(new)
+            require(not (new.keys() - old.keys()) or
+                    not ({n.casefold() for n in new.keys() - old.keys()} & {n.casefold() for n in old}),
+                    "Release tries to rename a managed file by case only")
+            for name in old.keys() | new.keys():
+                installed = transaction.managed_path(transaction.root, name)
+                if exists(installed):
+                    require(name in old and installed.is_file() and file_digest(installed) == old[name],
+                            f"Local or modified file conflicts with update: {name}")
+                else:
+                    require(name not in old, f"Source file is missing: {name}")
+            unpacked = package["unpacked_size"]
+            require(type(unpacked) is int and unpacked > 0, "Invalid unpacked package size")
+            rollback_size = sum(transaction.managed_path(transaction.root, n).stat().st_size for n in old)
+            require(shutil.disk_usage(transaction.root).free >= payload_asset[2] + unpacked + rollback_size + 1024 * 1024,
+                    "Not enough space for staging")
+            transaction.work.mkdir()
+            (transaction.work / "owner").write_text("ufc3mons-update-v1", encoding="utf-8")
+            try:
+                payload = transaction.work / "download"
+                download(payload, payload_asset, opener, progress)
+                stage = transaction.work / "stage"
+                stage.mkdir()
+                with zipfile.ZipFile(payload) as zipped:
+                    infos = [info for info in zipped.infolist() if not info.is_dir()]
+                    require(len(infos) == len(new) and {info.filename for info in infos} == new.keys(),
+                            "ZIP content differs from the trusted inventory")
+                    require(sum(info.file_size for info in infos) == unpacked, "Unexpected ZIP size")
+                    for idx, info in enumerate(infos, 1):
+                        write(f"extract {idx} {len(infos)}")
+                        target = member(stage, info.filename)
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        with zipped.open(info) as content:
+                            copy_data(content, target, info.file_size)
+                payload.unlink(missing_ok=True)
+                write("verify 0 0")
+                for name, digest in new.items():
+                    require(file_digest(transaction.managed_path(stage, name)) == digest, f"File failed SHA-256: {name}")
+                durable_json(transaction.work / "staged-plan.json",
+                             {"current": current, "version": version, "old": old, "new": new})
+            except Exception:
+                shutil.rmtree(transaction.work, ignore_errors=True)
+                raise
+        write(f"staged {version}")
+    except (UpdateError, OSError, ValueError, KeyError, TypeError, AttributeError, zipfile.BadZipFile) as error:
+        write(f"error {error}")
+
+
+def finish_win_swap(root, launcher_pid, version, game_lock=None):
+    """Windows hidden swap (no CMD): waits for the old launcher to exit, swaps staged files with rollback journal,
+    starts the new launcher (never the game), and rolls back automatically if the new launcher fails to start."""
+    transaction = Transaction(root, "windows-x86_64-compat", "UFC3.exe")
+    runtime = bundled_runtime(transaction.root, transaction.target)
+    if runtime:
+        delegate_windows_update(runtime, sys.argv[1:], hidden=True)
+        return
+    deadline = time.monotonic() + 60.0
+    while launcher_pid and process_running(launcher_pid) and time.monotonic() < deadline:
+        time.sleep(0.15)
+    try:
+        with lock(transaction.root / ".ufc3mons-update.lock"), \
+                (lock(game_lock) if game_lock and game_lock.parent.is_dir() else contextlib.nullcontext()):
+            transaction.check_owner()
+            staged_plan_file = member(transaction.work, "staged-plan.json")
+            require(staged_plan_file.is_file(), "Staged update plan is missing")
+            staged_plan = decode(staged_plan_file.read_bytes())
+            require(staged_plan.get("version") == version, "Staged version mismatch")
+            old = inventory(transaction.root, staged_plan["old"], "windows-x86_64-compat", "UFC3.exe")
+            new = inventory(transaction.root, staged_plan["new"], "windows-x86_64-compat", "UFC3.exe")
+            stage = transaction.work / "stage"
+            plan = {"state": "installing", "target": transaction.target, "entry": transaction.entry, "old": old, "new": new}
+            durable_json(transaction.journal, plan)
+            copy_slot = transaction.work / "backup-in-progress"
+            try:
+                for name in sorted(old.keys() | new.keys()):
+                    installed = transaction.managed_path(transaction.root, name)
+                    if name in old and old[name] == new.get(name):
+                        require(installed.is_file() and file_digest(installed) == old[name],
+                                f"Unchanged managed file moved or was modified: {name}")
+                        continue
+                    if name in old:
+                        require(installed.is_file() and file_digest(installed) == old[name],
+                                f"Local file changed before installation: {name}")
+                        backup = transaction.managed_path(transaction.work, "backup/" + name)
+                        backup.parent.mkdir(parents=True, exist_ok=True)
+                        with installed.open("rb") as source:
+                            copy_data(source, copy_slot, installed.stat().st_size)
+                        shutil.copystat(installed, copy_slot)
+                        require(file_digest(copy_slot) == old[name], f"Backup failed SHA-256: {name}")
+                        os.replace(copy_slot, backup)
+                        sync_directory(backup.parent)
+                    if name in new:
+                        installed.parent.mkdir(parents=True, exist_ok=True)
+                        os.replace(transaction.managed_path(stage, name), installed)
+                    else:
+                        installed.unlink()
+                    sync_directory(installed.parent)
+                for name, digest in new.items():
+                    require(file_digest(transaction.managed_path(transaction.root, name)) == digest,
+                            f"Installed file failed SHA-256: {name}")
+                durable_json(transaction.work / "installed.json", {"version": version})
+            except Exception:
+                transaction.recover()
+                start_entry(transaction.root, transaction.target, transaction.entry)
+                return
+        # Launch the new launcher (never the game). It will call accept-win-job to delete the old backup.
+        proc = start_entry(transaction.root, transaction.target, transaction.entry)
+        # Wait up to 20s for the new launcher to confirm (accept-win-job removes .ufc3mons-update).
+        # If the new launcher exits immediately with an error without confirming, roll back automatically.
+        confirm_deadline = time.monotonic() + 20.0
+        while time.monotonic() < confirm_deadline:
+            if not exists(transaction.work):
+                return
+            if proc is not None and proc.poll() is not None and proc.returncode != 0:
+                break
+            time.sleep(0.25)
+        if exists(transaction.work) and proc is not None and proc.poll() is not None and proc.returncode != 0:
+            with lock(transaction.root / ".ufc3mons-update.lock"):
+                if exists(transaction.work):
+                    transaction.recover()
+            start_entry(transaction.root, transaction.target, transaction.entry)
+    except Exception:
+        try:
+            if exists(transaction.work):
+                with lock(transaction.root / ".ufc3mons-update.lock"):
+                    transaction.recover()
+            start_entry(transaction.root, transaction.target, transaction.entry)
+        except Exception:
+            pass
+
+
+def accept_win_job(root, version):
+    """Windows: called silently once the new launcher opens. Confirms the new files and deletes the old backup."""
+    transaction = Transaction(root, "windows-x86_64-compat", "UFC3.exe")
+    if not exists(transaction.work):
+        return
+    with lock(transaction.root / ".ufc3mons-update.lock"):
+        transaction.accept(version)
+
+
 def start_entry(root, target, entry):
-    """After an update the player confirmed in the launcher: opens the new launcher."""
-    program = root / entry
+    """After an update the player confirmed in the launcher: opens the new launcher (never the game)."""
     if target.startswith("windows-"):
-        subprocess.Popen([str(program)], cwd=root, creationflags=0x00000008 | 0x00000200)  # detached, new group
+        config_exe = root / "Launcher-Config.exe"
+        cmd = [str(config_exe)] if config_exe.is_file() else [str(root / entry), "--configure"]
+        return subprocess.Popen(cmd, cwd=root, creationflags=0x00000008 | 0x00000200)  # detached, new group
     else:
-        subprocess.Popen([str(program)], cwd=root, start_new_session=True)
+        return subprocess.Popen([str(root / entry), "--configure"], cwd=root, start_new_session=True)
 
 
 @contextlib.contextmanager
@@ -611,7 +795,7 @@ def bundled_runtime(root, target):
     return runtime if Path(sys.executable).resolve().is_relative_to(runtime) else None
 
 
-def delegate_windows_update(runtime, arguments):
+def delegate_windows_update(runtime, arguments, hidden=False):
     check_node(runtime)
     directory = Path(tempfile.mkdtemp(prefix="ufc3mons-updater-")).resolve()
     try:
@@ -631,8 +815,16 @@ def delegate_windows_update(runtime, arguments):
             "UFC3MONS_UPDATE_BOOTSTRAP_PID": str(os.getpid()),
             "UFC3MONS_UPDATE_WORKER_ARGS": subprocess.list2cmdline(["-B", str(script), *arguments]),
         }
-        subprocess.Popen([str(host), "-NoProfile", "-NonInteractive", "-Command", WINDOWS_RUNTIME_SUPERVISOR],
-                         env=environment, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr)
+        if hidden:
+            environment["UFC3MONS_UPDATE_HIDDEN"] = "1"
+            subprocess.Popen(
+                [str(host), "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", WINDOWS_RUNTIME_SUPERVISOR],
+                env=environment, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                creationflags=0x08000000 | 0x00000008,  # CREATE_NO_WINDOW | DETACHED_PROCESS
+            )
+        else:
+            subprocess.Popen([str(host), "-NoProfile", "-NonInteractive", "-Command", WINDOWS_RUNTIME_SUPERVISOR],
+                             env=environment, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr)
     except BaseException:
         shutil.rmtree(directory)
         raise
@@ -834,6 +1026,17 @@ def cli():
         return
     if sys.argv[1:2] == ["accept-job"]:  # accept-job <root> <entry> <version>
         accept_job(Path(sys.argv[2]), sys.argv[3], sys.argv[4])
+        return
+    if sys.argv[1:2] == ["apply-win-stage"]:  # apply-win-stage <root> <current> <status> [<game lock>]
+        apply_win_stage(Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4]),
+                        Path(sys.argv[5]) if len(sys.argv) > 5 else None)
+        return
+    if sys.argv[1:2] == ["finish-win-swap"]:  # finish-win-swap <root> <launcher pid> <version> [<game lock>]
+        finish_win_swap(Path(sys.argv[2]), int(sys.argv[3]), sys.argv[4],
+                        Path(sys.argv[5]) if len(sys.argv) > 5 else None)
+        return
+    if sys.argv[1:2] == ["accept-win-job"]:  # accept-win-job <root> <version>
+        accept_win_job(Path(sys.argv[2]), sys.argv[3])
         return
     if sys.argv[1:2] == ["textures-probe"]:  # textures-probe <folder> <status file>
         texture_probe_job(Path(sys.argv[2]), Path(sys.argv[3]))

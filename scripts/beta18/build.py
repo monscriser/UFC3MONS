@@ -246,12 +246,12 @@ def rebuild_original_inputs(name, variant, link, output):
     # for each inherited object, but build the app objects with the current flags.
     windows = name == "win-original"
     extension = variant["ext"]
-    archive = Path(os.environ["UFC3_CODEX_ARCHIVE"])
+    archive = Path(os.environ.get("UFC3_CODEX_ARCHIVE", "/mnt/c/Users/Monscriser/Documents/Codex"))
     master = archive / "2026-10-20/de/work/master-update"
     linux = archive / "2026-10-20/de/work/linux-update/pre"
     r8 = archive / "2026-10-21/continue-o-projeto-ufc3mons-port-nativo/work/r8-input-lock"
-    present = Path(os.environ["UFC3_ORIGINAL_PRESENT_DIR"])
-    sdk = Path(os.environ["UFC3_SDK_BUILD_ROOT"]) / ("sdk-installed" if windows else "sdk-linux-installed")
+    present = Path("/mnt/e/PROJETOS ANTIGOS/UFC3MONS-trabalho/optimization-p10-25-10/present-path")
+    sdk = Path("/mnt/e/UFC3-RexGlue-Lab/build") / ("sdk-installed" if windows else "sdk-linux-installed")
     edition_recipe = master / "logs" if windows else linux / "logs"
     edition_app = master / "original" if windows else linux / "src-original"
     sources = {

@@ -25,6 +25,7 @@
 #include "commands.h"
 #include "device.h"
 #include "draw.h"
+#include "hd_textures.h"
 #include "gamma.h"
 #include "overlay.h"
 #include "queries.h"
@@ -1619,9 +1620,24 @@ void ExecuteResolve(const Command& c) {
   // copy takes the smaller. From a reduced target, an aliased one, or into a texture at another scale, the copy
   // scales: color filtered, each destination texel the average of the source texels it covers (D127: from the render
   // scale into a native texture through an aliased surface, 2 x the render scale across), depth nearest.
-  from = HostRect(source->scale, from);
+  // D158: resolving a sub-width uniform portrait target (e.g. UFC 3's 480x720 select-screen fighter) from a
+  // wide/tall non-uniform 16:9 render target copies 1:1 from the centered 16:9 box so fighters keep exact proportions.
+  const bool box_resolve = source->scale.x != source->scale.y && target->scale.x == target->scale.y &&
+                           !source->depth && target->guest_height == g_profile->output_height &&
+                           target->guest_width < g_profile->output_width;
+  if (box_resolve) {
+    const float u = std::min(source->scale.x, source->scale.y);
+    const int32_t ox = int32_t(std::floor(double(source->guest_width) * (source->scale.x - u) * 0.5 + 0.5));
+    const int32_t oy = int32_t(std::floor(double(source->guest_height) * (source->scale.y - u) * 0.5 + 0.5));
+    RenderScale uniform_scale{u, u};
+    from = HostRect(uniform_scale, from);
+    from.x += ox;
+    from.y += oy;
+  } else {
+    from = HostRect(source->scale, from);
+  }
   to = HostRect(target->scale, to);
-  bool scaled = source->reduced || aliased || source->scale.x != target->scale.x || source->scale.y != target->scale.y;
+  bool scaled = !box_resolve && (source->reduced || aliased || source->scale.x != target->scale.x || source->scale.y != target->scale.y);
   if (scaled && source->samples > 1) {
     LogSkippedResolve("scaled copy from an MSAA target", c, surface);
     ++g_stats.skipped_resolves;  // reduced targets have no MSAA (NativeXRenderer draws without it)
@@ -1696,6 +1712,7 @@ void ExecuteResolve(const Command& c) {
       target->packed_written = true;
     }
   }
+  target->menu_picture = false;
   // The copy of the finished scene (the profile's scene_resolve_caller): antialiased in place (D41).
   // It is of the game's output size (D65).
   if (g_aa.mode() != Antialiasing::Mode::kOff && c.scene_caller && slice == 0 &&
@@ -1713,6 +1730,7 @@ void ExecuteResolve(const Command& c) {
     // in place whenever any antialiasing is chosen: SMAA ULTRA, with edges in the alpha too (the game blends the
     // pictures by it; the skin against their gray background is barely an edge in luma).
     g_menu_aa.Apply(g_device->context(), target->texture, target_view);
+    target->menu_picture = true;
   }
   if (c.scene_caller && target->guest_width == g_profile->output_width &&
       target->guest_height == g_profile->output_height) {
@@ -2397,6 +2415,7 @@ void ExecutePresent(const Command& c) {
     g_auto_view_done = false;
     g_scene_antialiased = false;
     g_scene_copied = false;
+    if (g_draw) g_draw->ResetWideScene();
     if (g_temporal) g_upscaler.NextFrame();
     g_post_shader = 0;
     g_hudless_open = false;
@@ -2727,10 +2746,11 @@ bool Initialize(const Profile& profile, rex::system::IGraphicsSystem* graphics, 
     const auto& output = device->swap_chain()->GetDesc();
     uint32_t guest_width = std::max(profile.output_width, 1u), guest_height = std::max(profile.output_height, 1u);
     double guest_aspect = double(guest_width) / guest_height;
-    double output_aspect = output.Height ? double(output.Width) / output.Height : guest_aspect;
+    double output_aspect = (output.Width >= 16 && output.Height >= 16) ? double(output.Width) / output.Height : guest_aspect;
     double asked_aspect = REXCVAR_GET(native_x_renderer_aspect);
     double image_aspect = asked_aspect > 0.0 ? asked_aspect : output_aspect;
-    bool fill = profile.widens_cameras && REXCVAR_GET(native_x_renderer_fill_screen) &&
+    // D158: allow dynamic aspect ratio (Hor+ / Vert+ + 16:9 centered 2D HUD in DrawPath) whenever fill_screen is on.
+    bool fill = REXCVAR_GET(native_x_renderer_fill_screen) &&
                 std::abs(image_aspect / guest_aspect - 1.0) > 0.01;
     double fit = fill ? std::min(double(output.Height) / guest_height,
                                  double(output.Width) / (guest_width * image_aspect / guest_aspect))
@@ -2751,6 +2771,7 @@ bool Initialize(const Profile& profile, rex::system::IGraphicsSystem* graphics, 
     g_scale.y = float(scale);
     g_scale.x = float(scale * factor);
     g_aspect_factor = double(g_scale.x) / double(g_scale.y);
+    SetAspectTextureProfile(g_aspect_factor >= 1.65 ? "32x9" : g_aspect_factor >= 1.18 ? "21x9" : "");
     REXLOG_INFO("[native_x_renderer] render scale {:.4f} x {:.4f} ({}{}): the game's {}x{} rendered at {}x{}, for a {}x{} "
                 "output",
                 g_scale.x, g_scale.y, forced > 0.0 ? "native_x_renderer_resolution_scale" : "from the output",

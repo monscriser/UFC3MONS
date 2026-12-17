@@ -56,27 +56,14 @@ inline void OpenUpdater(const fs::path& bundle, const fs::path& game, const char
 #endif
 }
 #ifndef _WIN32
-// The running AppImage (Linux release), or {} (RecompLauncher, a source build, or $APPIMAGE left by another program).
-inline fs::path RunningAppImage() {
- if (ManagedByRecompLauncher()) return {};
- const char* image = std::getenv("APPIMAGE");
- const char* mount = std::getenv("APPDIR");
- if (!image || !*image || !mount || !*mount) return {};
- std::error_code e;
- const auto self = fs::canonical("/proc/self/exe", e);
- const auto root = fs::canonical(Path(mount), e);
- if (e || U8(self).rfind(U8(root), 0) != 0) return {};  // this program is not the one inside that AppImage
- const auto file = fs::canonical(Path(image), e);
- return e ? fs::absolute(Path(image)) : file;
-}
-// After the update (user, 11/12/2026, as SavageWindRecomp): this process becomes the new AppImage, which opens its
-// launcher. What this AppImage's runtime and AppRun set for its own mount is left out. Returns only if it failed.
-inline void RelaunchAppImage(const fs::path& image) {
+// Environment without what the running AppImage set for its own mount (safe for system python3 and relaunch).
+inline std::vector<std::string> CleanLinuxEnv() {
  const std::string mount = std::getenv("APPDIR") ? std::getenv("APPDIR") : "";
  std::vector<std::string> keep;
  for (char** e = environ; *e; ++e) {
   std::string entry = *e;
   const auto eq = entry.find('=');
+  if (eq == std::string::npos) continue;
   const auto key = entry.substr(0, eq);
   if (key == "APPDIR" || key == "APPIMAGE" || key == "ARGV0" || key == "OWD") continue;
   if (key == "LD_LIBRARY_PATH" || key == "VK_ADD_LAYER_PATH" || key == "VK_INSTANCE_LAYERS") {
@@ -90,13 +77,84 @@ inline void RelaunchAppImage(const fs::path& image) {
   }
   keep.push_back(entry);
  }
+ return keep;
+}
+// The running AppImage (Linux release), or {} (RecompLauncher, a source build, or $APPIMAGE left by another program).
+inline fs::path RunningAppImage() {
+ if (ManagedByRecompLauncher()) return {};
+ const char* image = std::getenv("APPIMAGE");
+ const char* mount = std::getenv("APPDIR");
+ if (!image || !*image || !mount || !*mount) return {};
+ std::error_code e1, e2, e3;
+ const auto self_canon = fs::canonical("/proc/self/exe", e1);
+ const auto self_link = fs::read_symlink("/proc/self/exe", e2);
+ const auto root_canon = fs::canonical(Path(mount), e3);
+ const std::string root_raw = U8(Path(mount));
+ const bool inside = (!e1 && !e3 && U8(self_canon).rfind(U8(root_canon), 0) == 0) ||
+                     (!e2 && !root_raw.empty() && U8(self_link).rfind(root_raw, 0) == 0);
+ if (!inside) return {};
+ std::error_code e4;
+ const auto file = fs::canonical(Path(image), e4);
+ const auto result = e4 ? fs::absolute(Path(image)) : file;
+ return fs::is_regular_file(result, e4) ? result : fs::path{};
+}
+// After the update: this process becomes the new AppImage (opening its launcher, never the game).
+// Returns only if execve failed.
+inline void RelaunchAppImage(const fs::path& image) {
+ auto keep = CleanLinuxEnv();
  std::vector<char*> env;
  for (auto& entry : keep) env.push_back(entry.data());
  env.push_back(nullptr);
  const auto path = U8(image);
  if (!image.parent_path().empty()) chdir(image.parent_path().c_str());
- char* argv[] = {const_cast<char*>(path.c_str()), nullptr};
+ char* argv[] = {const_cast<char*>(path.c_str()), const_cast<char*>("--configure"), nullptr};
  execve(path.c_str(), argv, env.data());
+}
+// Schedule the AppImage relaunch to happen at process exit, after SDL/Vulkan windows and swapchains have been cleanly
+// destroyed (prevents black screen on Wayland / Steam Game Mode / Gamescope).
+inline fs::path& PendingRelaunchAppImage() {
+ static fs::path pending;
+ return pending;
+}
+inline void ScheduleRelaunchAppImage(const fs::path& image) {
+ if (image.empty()) return;
+ PendingRelaunchAppImage() = image;
+ static bool registered = [] {
+  std::atexit([] {
+   const auto& target = PendingRelaunchAppImage();
+   if (!target.empty()) RelaunchAppImage(target);
+  });
+  return true;
+ }();
+ (void)registered;
+}
+#else
+inline bool CanWindowsInPlaceUpdate(const fs::path& bundle) {
+ if (ManagedByRecompLauncher()) return false;
+ std::error_code e;
+ return fs::is_regular_file(bundle / "ufc_update.py", e) &&
+        fs::is_regular_file(bundle / "update-runtime/python.exe", e);
+}
+// Starts the hidden Windows swap helper (no CMD window) after staging succeeded.
+inline void LaunchWindowsSwap(const fs::path& bundle, const fs::path& game, const std::string& new_version) {
+ const auto script = bundle / "ufc_update.py";
+ const auto python = bundle / "update-runtime/python.exe";
+ if (!fs::is_regular_file(script) || !fs::is_regular_file(python))
+  throw std::runtime_error("The bundled update runtime is unavailable.");
+ const auto root = bundle.parent_path();
+ std::vector<std::string> arguments{U8(script), "finish-win-swap", U8(root),
+                                    std::to_string(GetCurrentProcessId()), new_version};
+ if (!game.empty()) arguments.push_back(U8(Storage(game) / "game.lock"));
+ std::wstring command = Quote(python.wstring());
+ for (const auto& argument : arguments) command += L" " + Quote(Wide(argument));
+ STARTUPINFOW startup{};
+ startup.cb = sizeof(startup);
+ PROCESS_INFORMATION process{};
+ if (!CreateProcessW(python.c_str(), command.data(), nullptr, nullptr, FALSE,
+                     CREATE_NO_WINDOW | DETACHED_PROCESS, nullptr, root.c_str(), &startup, &process))
+  throw std::runtime_error("Could not start the hidden update swap.");
+ CloseHandle(process.hThread);
+ CloseHandle(process.hProcess);
 }
 #endif
 }  // namespace ufc
@@ -162,8 +220,12 @@ public:
   std::vector<char*> argv;
   for (auto& argument : command) argv.push_back(argument.data());
   argv.push_back(nullptr);
+  auto clean = CleanLinuxEnv();
+  std::vector<char*> env;
+  for (auto& entry : clean) env.push_back(entry.data());
+  env.push_back(nullptr);
   pid_t child = -1;
-  if (posix_spawnp(&child, "python3", nullptr, nullptr, argv.data(), environ) != 0)
+  if (posix_spawnp(&child, "python3", nullptr, nullptr, argv.data(), env.data()) != 0)
    throw std::runtime_error("Could not start the download.");
   process_ = child;
 #endif
@@ -242,8 +304,12 @@ public:
   std::vector<char*> argv;
   for (auto& argument : command) argv.push_back(argument.data());
   argv.push_back(nullptr);
+  auto clean = CleanLinuxEnv();
+  std::vector<char*> env;
+  for (auto& entry : clean) env.push_back(entry.data());
+  env.push_back(nullptr);
   pid_t child = -1;
-  if (posix_spawnp(&child, "python3", nullptr, nullptr, argv.data(), environ) != 0)
+  if (posix_spawnp(&child, "python3", nullptr, nullptr, argv.data(), env.data()) != 0)
    throw std::runtime_error("Could not check for updates.");
   process_ = child;
 #endif

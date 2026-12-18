@@ -1,6 +1,6 @@
 # UFC UNDISPUTED 3 - UFC3MONS RECOMP
 
-<!-- UFC3MONS 1.15 — Pronto para revisão (ainda não publicado). -->
+<!-- UFC3MONS 1.15.1 -->
 
 [English](README.md) · **Português (Brasil)** · [Español](README.es.md)
 
@@ -12,7 +12,8 @@
 O **UFC3MONS** é um projeto experimental e não oficial que roda o UFC Undisputed 3 nativamente no PC, no Windows e no Linux. Usa
 recompilação estática com o ReXGlue e, desde a 1.13, um renderizador Vulkan nativo (baseado no NativeXRenderer) por padrão.
 
-> **A versão 1.14** saiu: corrige o crash depois de algumas lutas relatado na 1.13.
+> **A versão 1.15.1** saiu: corrige uma falha que podia fechar o Reborn no começo da luta, o mouse no menu F1, o HUD e os
+> menus em outras proporções de tela e o R3 (pular música) na Carreira.
 >
 > **A versão 1.13** é a maior atualização desde o início do projeto: renderizador Vulkan Native, FXAA/SMAA/MSAA, FSR 3.1, DLSS e
 > XeSS, geração de quadros, texturas HD opcionais, carregamento da luta na Carreira 42% mais rápido, launcher novo, backup do save
@@ -133,6 +134,8 @@ Se faltar alguma instrução necessária no processador, o launcher avisa antes 
 1.12 ── catálogo de shaders · prioridade das threads · texturas HD · falha do menu de pausa corrigida · Native vira o padrão
 1.13 ── FXAA/SMAA/MSAA · FSR 3.1/DLSS/XeSS · geração de quadros · launcher novo · backup do save · atualização no launcher
 1.14 ── estabilidade: crash depois de algumas lutas corrigido · formas do pós-luta do PRIDE corrigidas · contador de FPS desligado por padrão
+1.15 ── ultrawide e outras proporções (experimental) · títulos na Carreira · Pacote HD v5 · modo portátil · atualizador silencioso no Windows
+1.15.1 ── correções: Reborn fechando no começo da luta · mouse no menu F1 · HUD e menus em outras proporções · R3 na Carreira
 ```
 
 A 1.10, a 1.11 e a 1.12 foram internas e saem juntas como 1.13. As notas detalhadas com as medições, e o histórico desde as
@@ -241,7 +244,7 @@ Uma compilação limpa ainda exige um SDK compatível, o código gerado a partir
 | `app/variants/` | Arquivos de integração por plataforma e edição |
 | `app/fixes/` | Correções de entrada/apresentação e amostradores de diagnóstico opcionais |
 | `sdk-modified/` | Mudanças na GPU/runtime e cabeçalhos de apoio |
-| `renderer/nxr-ufc3/` | Renderizador Vulkan Native (NativeXRenderer, MIT) como saiu na 1.14; mudanças em `docs/decisions.md` |
+| `renderer/nxr-ufc3/` | Renderizador Vulkan Native (NativeXRenderer, MIT) como saiu na 1.15.1; mudanças em `docs/decisions.md` |
 | `scripts/` | Scripts de patch, compilação, empacotamento e medição (caminhos locais) |
 | `docs/` | Estado do desenvolvimento, dependências, notas de versão, capturas e gráficos |
 | `LICENSES/` | Licenças de terceiros incluídas |
@@ -259,7 +262,7 @@ Uma compilação limpa ainda exige um SDK compatível, o código gerado a partir
 
 ## Relatar problemas e contribuir
 
-Abra uma [issue](https://github.com/monscriser/UFC3MONS/issues) com a versão (por exemplo 1.14), a edição Original/Reborn, o
+Abra uma [issue](https://github.com/monscriser/UFC3MONS/issues) com a versão (por exemplo 1.15.1), a edição Original/Reborn, o
 renderizador (Native ou Legacy), o sistema, CPU, GPU, driver, cena, modo de jogo, os passos para reproduzir e as opções de tela. A
 aba **Diagnóstico** exporta um ZIP com os registros; ligue **Gravar registros (logs)** antes, jogue e depois exporte. Capturas de
 tela ajudam, desde que sem informações pessoais.

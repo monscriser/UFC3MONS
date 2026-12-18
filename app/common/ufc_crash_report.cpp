@@ -1,12 +1,35 @@
 // Windows crash report (P14.6). When the game dies from an exception nobody handled (the emulator's own
 // write-watch faults are handled earlier by its vectored handler and never reach this filter), write one line to
 // the game log with the exception code, module and offset, flush the log, and save a small minidump next to it.
-// Also logs std::terminate (uncaught C++ exception). Off with --ufc_crash_report=false.
+// Also logs std::terminate (uncaught C++ exception) and, since 1.15.1 (#43), std::abort: the runtime's [FATAL]
+// errors ("Call to invalid or unregistered function at guest address 0x00000000") end in abort, which skips the
+// exception filter, so they left no dump and no stack. The abort report adds the guest thread's link register
+// (the game code right after the call that failed). Linux: the same lines from SIGABRT/SIGILL/SIGFPE
+// (SIGSEGV/SIGBUS stay the runtime's: its write watches use them).
+// Off with --ufc_crash_report=false.
 // Test only: environment UFC_TEST_CRASH=<seconds> makes a thread read address 0 after that time.
 #include "ufc3_init.h"
 #include <rex/cvar.h>
 #include <rex/logging.h>
 #include <rex/logging/api.h>
+#include <rex/system/thread_state.h>
+#include <csignal>
+#include <cstring>
+#include <cstdint>
+
+namespace {
+// The guest thread state of the crashing thread, if it is a game thread: lr is the return address the generated
+// code stored before its last call, last_indirect_target the address of the last indirect (bctrl) call.
+void LogGuestContext() {
+  auto* ts = rex::runtime::ThreadState::Get();
+  if (!ts || !ts->context()) return;
+  const PPCContext& c = *ts->context();
+  REXLOG_ERROR("[ufc-crash-guest] lr=0x{:08X} last_indirect_target=0x{:08X} r1=0x{:08X} r3=0x{:08X} r4=0x{:08X} "
+               "r31=0x{:08X} guest_thread={}",
+               uint32_t(c.lr), c.last_indirect_target, c.r1.u32, c.r3.u32, c.r4.u32, c.r31.u32,
+               rex::runtime::ThreadState::GetThreadID());
+}
+}  // namespace
 
 REXCVAR_DEFINE_BOOL(ufc_crash_report, true, "UFC", "Log unhandled crashes (code, module, offset) and save a minidump next to the log");
 
@@ -70,7 +93,7 @@ void LogModuleAddress(uintptr_t pc, int frame, uint32_t code = 0) {
 }
 
 void LogCrashStack(CONTEXT context) {
-  for (int frame = 1; frame <= 16 && context.Rip; ++frame) {
+  for (int frame = 1; frame <= 24 && context.Rip; ++frame) {
     const auto old_sp = context.Rsp;
     DWORD64 image_base = 0;
     if (auto* function = RtlLookupFunctionEntry(context.Rip, &image_base, nullptr)) {
@@ -92,6 +115,7 @@ void LogCrashStack(CONTEXT context) {
 
 LONG WINAPI OnUnhandled(EXCEPTION_POINTERS* pointers) {
   if (!REXCVAR_GET(ufc_crash_report) || g_reported.exchange(true)) return EXCEPTION_CONTINUE_SEARCH;
+  LogGuestContext();
   const EXCEPTION_RECORD* r = pointers->ExceptionRecord;
   HMODULE module = nullptr;
   char name[MAX_PATH] = "?";
@@ -125,10 +149,28 @@ LONG WINAPI OnUnhandled(EXCEPTION_POINTERS* pointers) {
   std::abort();
 }
 
+void OnAbort(int) {
+  if (REXCVAR_GET(ufc_crash_report) && !g_reported.exchange(true)) {
+    REXLOG_ERROR("[ufc-crash] abort (the fatal error is the line above) thread={}", GetCurrentThreadId());
+    LogGuestContext();
+    CONTEXT context{};
+    RtlCaptureContext(&context);
+    EXCEPTION_RECORD record{};
+    record.ExceptionCode = 0xC0000409;  // what the process ends with: STATUS_STACK_BUFFER_OVERRUN (fail fast)
+    record.ExceptionAddress = reinterpret_cast<PVOID>(context.Rip);
+    EXCEPTION_POINTERS pointers{&record, &context};
+    rex::FlushLogging();
+    WriteDump(&pointers);
+    LogCrashStack(context);
+    rex::FlushLogging();
+  }
+}
+
 struct Install {
   Install() {
     SetUnhandledExceptionFilter(OnUnhandled);
     std::set_terminate(OnTerminate);
+    std::signal(SIGABRT, OnAbort);
     if (const char* s = std::getenv("UFC_TEST_CRASH")) {
       const int seconds = std::atoi(s);
       if (seconds > 0)
@@ -138,6 +180,48 @@ struct Install {
           *zero = 1;  // test crash
         }).detach();
     }
+  }
+} install;
+}  // namespace
+#elif defined(__linux__)
+#include <dlfcn.h>
+#include <execinfo.h>
+#include <unistd.h>
+#include <atomic>
+
+namespace {
+std::atomic<bool> g_reported{false};
+
+void OnSignal(int sig, siginfo_t* info, void*) {
+  if (REXCVAR_GET(ufc_crash_report) && !g_reported.exchange(true)) {
+    REXLOG_ERROR("[ufc-crash] signal={} address=0x{:X} thread={}", sig,
+                 info ? reinterpret_cast<uintptr_t>(info->si_addr) : 0, uint64_t(gettid()));
+    LogGuestContext();
+    void* frames[32];
+    const int count = backtrace(frames, 32);
+    for (int i = 1; i < count; ++i) {
+      Dl_info dl{};
+      const auto pc = reinterpret_cast<uintptr_t>(frames[i]);
+      if (dladdr(frames[i], &dl) && dl.dli_fname) {
+        const char* base = std::strrchr(dl.dli_fname, '/');
+        REXLOG_ERROR("[ufc-crash-export] frame={} module={} offset=0x{:X}", i, base ? base + 1 : dl.dli_fname,
+                     pc - reinterpret_cast<uintptr_t>(dl.dli_fbase) - 1);
+      }
+    }
+    rex::FlushLogging();
+  }
+  // Default action (core dump / exit code) as before.
+  std::signal(sig, SIG_DFL);
+  raise(sig);
+}
+
+struct Install {
+  Install() {
+    struct sigaction action{};
+    action.sa_sigaction = OnSignal;
+    action.sa_flags = SA_SIGINFO | SA_RESETHAND;
+    sigemptyset(&action.sa_mask);
+    for (int sig : {SIGABRT, SIGILL, SIGFPE}) sigaction(sig, &action, nullptr);
   }
 } install;
 }  // namespace

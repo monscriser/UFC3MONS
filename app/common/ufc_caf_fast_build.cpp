@@ -437,7 +437,10 @@ namespace {
 // stored under another texture's key (queued-job race below); they are never read again.
 // 3 (1.13 rc16): under Vulkan Native above scale 1, entries were compressed from scaled texels (blocks on the
 // skin, shorts and logos; renderer D150) and confirmed so; they are never read again.
-constexpr uint32_t kCacheVersion = 3;
+// 4 (1.15.1, #41/#43): up to 1.14 the renderer could fail to write a compressed texture back to guest memory (D156),
+// and the old bytes found there were kept as the texture (the created fighter's hair and shirt). 1.15 fixed the
+// renderer but still read those entries after an update; they are never read again.
+constexpr uint32_t kCacheVersion = 4;
 std::mutex g_cache_mutex;
 uint64_t g_cache_hits = 0, g_cache_misses = 0, g_cache_mismatches = 0;
 

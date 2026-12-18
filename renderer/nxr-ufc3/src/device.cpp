@@ -114,8 +114,10 @@ void DILIGENT_CALL_TYPE OnDiligentMessage(DEBUG_MESSAGE_SEVERITY severity, const
   const char* where = function ? function : "";
   if (severity != DEBUG_MESSAGE_SEVERITY_INFO) {
     // UFC3MONS: validation repeats the same message every draw: each one (by its first 160 characters) 4 times.
-    static std::mutex mutex;
-    static std::unordered_map<std::string, uint32_t> seen;
+    // Never destroyed: when the process ends, objects released by static destructors still send messages here, after
+    // this function's own statics would be gone (crash on exit: ~QueryBase's warning wrote to the destroyed map).
+    static auto& mutex = *new std::mutex;
+    static auto& seen = *new std::unordered_map<std::string, uint32_t>;
     std::lock_guard lock(mutex);
     if (seen[std::string(text, std::min<size_t>(std::strlen(text), 160))]++ >= 4) return;
   }

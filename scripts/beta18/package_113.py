@@ -40,9 +40,11 @@ STRIP = "/root/ht/llvm-mingw/bin/llvm-strip"
 # 1.14: every package up to the first 1.14 candidate took librexruntime from the 1.9 one, without the InputSystem mutex
 # (sdk-native 6c987fd): heap corruption after some fights (0xC0000374, issues #36 to #39). Only these builds go in a
 # package (runtime-control.py PLATFORM --input-lock); a new build needs test_input_race.cpp to pass before it is added.
+# 1.15.1 (issue #43): the same runtime with "Too few processor cores" logged once (runtime-control.py --input-lock
+# --cores-once) and a guard for null guest calls (--null-call); folder runtime-control-input-lock-1151b.
 RUNTIMES = {
-    "windows": "34f2e2977b61ce45a215f591b8fb6f01e18f24c39c4d551cd89e07ec1566e56a",
-    "linux": "295e3cf2b76a2021652b0ca002dbeacb5bd41e61f397e0271a6c78876b68b00b",
+    "windows": "2df5481b890fd692e6045a9f815e1921001768a7ee84f88f9cc3ba9fd2dab3ac",
+    "linux": "b478fec5a55d56f790d4fbceebb0f416aa8e88ca26e08c03223dfb13b798fa8b",
 }
 APPIMAGE_RUNTIME = 944632  # bytes before the squashfs of the 1.9 AppImage
 

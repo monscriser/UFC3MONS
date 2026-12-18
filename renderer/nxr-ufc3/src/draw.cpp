@@ -1355,6 +1355,7 @@ bool DrawPath::DrawInternal(const StateTracker::Program& vertex_program, const S
   // D158: dynamic aspect ratio (Hor+ for wider than 16:9, Vert+ for narrower than 16:9; 2D HUD/menus centered in 16:9).
   // Only apply to 16:9 screen/post-process targets; never distort square shadow maps (256x256/512x512) or non-16:9 targets.
   bool auto_aspect_box = false;
+  bool is_2d_mask = false;  // D162
   const bool is_screen_aspect_target =
       sized->guest_height > 0 &&
       std::fabs(float(sized->guest_width) / float(sized->guest_height) - (16.0f / 9.0f)) < 0.05f;
@@ -1371,7 +1372,12 @@ bool DrawPath::DrawInternal(const StateTracker::Program& vertex_program, const S
     // must keep 1:1 projection so the resolve back to a uniform target preserves exact fighter proportions.
     const bool is_full_width_viewport =
         std::fabs(float(viewport_info.xy_extent[0])) * 4.0f >= float(sized->guest_width) * 3.0f;
-    const bool is_3d_scene = !is_screen_quad && is_full_width_viewport && depth != nullptr &&
+    // D162: the quads that cut the menus' text through the stencil (depth test on, never passing) are 2D. On a screen
+    // taller than 16:9 they go with the text they cut, which may be at the bottom edge.
+    const auto mask_depth = regs.Get<reg::RB_DEPTHCONTROL>();
+    is_2d_mask = aspect_factor < 1.0f && mask_depth.stencil_enable && mask_depth.z_enable &&
+                 mask_depth.zfunc == xenos::CompareFunction::kNever && primitives.guest_draw_vertex_count <= 6;
+    const bool is_3d_scene = !is_2d_mask && !is_screen_quad && is_full_width_viewport && depth != nullptr &&
                              (state.depth_enable || state.depth_write ||
                               (frame_has_3d_scene() && primitives.guest_draw_vertex_count > 6));
     if (is_3d_scene) {
@@ -1398,7 +1404,7 @@ bool DrawPath::DrawInternal(const StateTracker::Program& vertex_program, const S
           }
         }
       }
-      if (!samples_wide_scene && (is_screen_quad || !(depth != nullptr && (state.depth_enable || state.depth_write)))) {
+      if (!samples_wide_scene && (is_2d_mask || is_screen_quad || !(depth != nullptr && (state.depth_enable || state.depth_write)))) {
         auto_aspect_box = true;
       }
     }
@@ -1662,6 +1668,9 @@ bool DrawPath::DrawInternal(const StateTracker::Program& vertex_program, const S
   float vs_uniform_scale = 1.0f;
   float vs_uniform_offset_x = 0.0f;
   float vs_uniform_offset_y = 0.0f;
+  // D162: a title or footer bar that runs off the 16:9 screen's edge is continued to the wide screen's (host pixels
+  // beyond the 16:9 box on that side, 0: none).
+  float bar_left = 0.0f, bar_right = 0.0f;
   if ((aspect_box_ || auto_aspect_box) && target_scale.x != target_scale.y && is_screen_aspect_target) {
     const float uniform = std::min(target_scale.x, target_scale.y);
     const float extra_x = float(sized->guest_width) * (target_scale.x - uniform);
@@ -1704,6 +1713,8 @@ bool DrawPath::DrawInternal(const StateTracker::Program& vertex_program, const S
           by1 = std::max(by1, fy);
         }
         if (bx0 > bx1 || by0 > by1) return false;
+        // D162: text vertices are packed integers; read as floats some of them gave a flat box that meant nothing.
+        if (by1 - by0 < 1e-3f || bx1 - bx0 < 1e-3f) return false;
         if (!screen_space && bx0 >= -1.5f && bx1 <= 1.5f && by0 >= -1.5f && by1 <= 1.5f) {
           // Normalized device coordinates [-1..1]
           min_x = (bx0 * 0.5f + 0.5f) * gw;
@@ -1793,11 +1804,11 @@ bool DrawPath::DrawInternal(const StateTracker::Program& vertex_program, const S
         // exact 1:1 16:9 proportions.
         const bool allow_cover_over_3d = !frame_has_3d_scene() || !has_ps_texture;
         const bool is_fullscreen_overlay =
-            allow_cover_over_3d &&
+            allow_cover_over_3d && !is_2d_mask &&
             (is_backdrop_tex_quad ||
              (have_bounds && (max_x - min_x) >= gw * 0.90f && (max_y - min_y) >= gh * 0.90f));
         if (is_fullscreen_overlay && !is_aspect_replaced_tex && prev_frame_vs_portraits_ &&
-            !frame_has_3d_scene() && has_ps_texture && extra_x > 1.0f) {
+            !frame_portraits_resolved_ && !frame_has_3d_scene() && has_ps_texture && extra_x > 1.0f) {
           // Pre-fight VS screen backdrop video (e.g. ufn_mtchup_rp.bik): draw cover-zoomed across the full
           // ultrawide frame (zero black bars), then composite the 1:1 top-center UFC event logo banner on top.
           vs_top_logo_overlay = true;
@@ -1809,7 +1820,7 @@ bool DrawPath::DrawInternal(const StateTracker::Program& vertex_program, const S
         // reach or extend past ONE outer edge (left <= 0 OR right >= gw, never both). Full-width UI overlays
         // (such as the Tale of the Tape stats card [0..1280, 0..720]) touch both edges and keep exact 1:1 proportions.
         const bool is_full_height_side_panel =
-            !is_fullscreen_overlay && !is_aspect_replaced_tex && have_bounds &&
+            !is_fullscreen_overlay && !is_2d_mask && !is_aspect_replaced_tex && have_bounds &&
             (max_y - min_y) >= gh * 0.60f &&
             ((min_x <= 0.0f && max_x >= gw * 0.28f && max_x < gw * 0.90f) ||
              (max_x >= gw && min_x <= gw * 0.72f && min_x > gw * 0.10f));
@@ -1839,6 +1850,12 @@ bool DrawPath::DrawInternal(const StateTracker::Program& vertex_program, const S
           scale_y = target_scale.y;
           offset_x = 0.0f;
           offset_y = 0.0f;
+        } else if (have_bounds && has_ps_texture && extra_x > 1.0f && (max_y - min_y) <= gh * 0.14f &&
+                   (max_x - min_x) >= gw * 0.60f && (max_y < gh * 0.18f || min_y > gh * 0.80f) &&
+                   (min_x <= 1.0f) != (max_x >= gw - 1.0f)) {
+          // A bar that reaches both edges (Reborn's) has its own end on each side: it stays as it is.
+          if (min_x <= 1.0f) bar_left = offset_x;
+          if (max_x >= gw - 1.0f) bar_right = offset_x;
         } else if (frame_has_3d_scene()) {
           if (extra_x > 1.0f && frame_3d_draw_count_ >= 150) {
             // Anchor complete top-corner damage dolls (head + torso + limbs) horizontally to the ultrawide edges
@@ -1857,9 +1874,19 @@ bool DrawPath::DrawInternal(const StateTracker::Program& vertex_program, const S
             // to the top in 16:10 / 4:3 / 5:4. Never split pause dialogs or separate fighter names from stamina bars.
             if (max_y < gh * 0.34f && (max_x < gw * 0.18f || min_x > gw * 0.82f)) {
               offset_y = 0.0f;
+            } else if (min_y >= gh * 0.85f || (is_2d_mask && min_y >= gh * 0.60f && max_y >= gh - 1.0f) ||
+                       (frame_3d_draw_count_ >= 150 && min_y >= gh * 0.66f && max_x <= gw * 0.19f)) {
+              // D162: the scoreboard with its clock, the stamina bars and the pause screen's button legend keep their
+              // distance to the bottom edge, as in 16:9, and so does the Original's round clock in the bottom left corner.
+              // Nothing of the pause or statistics panels starts this low.
+              offset_y = extra_y;
             }
           }
         }
+        bottom_anchored_ = extra_y > 1.0f && offset_y == extra_y && frame_has_3d_scene();
+      } else if (extra_y > 1.0f && bottom_anchored_ && frame_has_3d_scene()) {
+        // Text whose place is not known here (its vertices are moved by the shader) is drawn right after its own bar.
+        offset_y = extra_y;
       }
     }
   }
@@ -1980,6 +2007,38 @@ bool DrawPath::DrawInternal(const StateTracker::Program& vertex_program, const S
       DrawAttribs attribs{primitives.host_draw_vertex_count, DRAW_FLAG_NONE};
       context->Draw(attribs);
     }
+  }
+  if ((bar_left > 0.0f || bar_right > 0.0f) && sized) {
+    // The bar again, moved by the width left out on that side, only there: its plain part meets its own edge.
+    const int32_t box_left = int32_t(std::floor(offset_x + 0.5f));
+    const int32_t box_right = int32_t(std::floor(double(offset_x) + double(sized->guest_width) * scale_x + 0.5));
+    const int32_t full_width = int32_t(std::floor(double(sized->guest_width) * target_scale.x + 0.5));
+    auto draw_side = [&](float shift, int32_t left, int32_t right) {
+      if (right <= left) return;
+      Viewport side_viewport = viewport;
+      side_viewport.TopLeftX += shift;
+      Rect side_scissor{left, scissor_rect.top, right, scissor_rect.bottom};
+      context->SetViewports(1, &side_viewport, 0, 0);
+      context->SetScissorRects(1, &side_scissor, 0, 0);
+      viewport_ = side_viewport;
+      scissor_ = side_scissor;
+      if (index_buffer) {
+        DrawIndexedAttribs attribs{primitives.host_draw_vertex_count, index_type, DRAW_FLAG_NONE};
+        context->DrawIndexed(attribs);
+      } else {
+        DrawAttribs attribs{primitives.host_draw_vertex_count, DRAW_FLAG_NONE};
+        context->Draw(attribs);
+      }
+    };
+    // The Original cuts its red bars with a stencil mask drawn in the 16:9 box only: beyond it the stencil still holds
+    // its clear value, except where the mask itself runs off the box. Each value takes one pass.
+    const bool masked = state.stencil_enable && stencil_reference != 0;
+    for (int pass = 0; pass < (masked ? 2 : 1); ++pass) {
+      if (pass) context->SetStencilRef(0);
+      if (bar_left > 0.0f) draw_side(-bar_left, 0, box_left);
+      if (bar_right > 0.0f) draw_side(bar_right, box_right, full_width);
+    }
+    if (masked) context->SetStencilRef(stencil_reference);
   }
   if (pipeline->memexport && !memexport_ranges_.empty()) {
     static uint32_t logged_draws = 0;

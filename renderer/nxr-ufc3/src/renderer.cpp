@@ -1626,6 +1626,7 @@ void ExecuteResolve(const Command& c) {
                            !source->depth && target->guest_height == g_profile->output_height &&
                            target->guest_width < g_profile->output_width;
   if (box_resolve) {
+    if (g_draw) g_draw->PortraitResolved();
     const float u = std::min(source->scale.x, source->scale.y);
     const int32_t ox = int32_t(std::floor(double(source->guest_width) * (source->scale.x - u) * 0.5 + 0.5));
     const int32_t oy = int32_t(std::floor(double(source->guest_height) * (source->scale.y - u) * 0.5 + 0.5));

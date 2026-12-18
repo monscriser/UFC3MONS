@@ -91,24 +91,40 @@ void UfcHandleR3SkipMusic(PPCContext& ctx, uint8_t* base, uint32_t user, uint16_
     return;
   }
   if (!cur || prev) return;
-  if (UfcReadBe32(base, 0x83574A08u) != 0) return;
+  const uint32_t busy = UfcReadBe32(base, 0x83574A08u);
   const uint32_t ui_mgr = UfcReadBe32(base, 0x834458F8u);
   const uint32_t ui_sub = ui_mgr ? UfcReadBe32(base, ui_mgr + 16u) : 0;
-  if (!ui_sub || UfcReadBe32(base, ui_sub) == 0) return;
+  const uint32_t ui_top = ui_sub ? UfcReadBe32(base, ui_sub) : 0;
   const uint32_t audio_mgr = UfcReadBe32(base, 0x833DFA84u);
   const uint32_t audio_obj = audio_mgr ? UfcReadBe32(base, audio_mgr + 72u) : 0;
-  if (!audio_obj) return;
+  if (busy || !ui_top || !audio_obj) {
+    REXLOG_INFO("[ufc-music-skip] R3 user={} ignored busy={:#x} ui={:#010x} obj={:#010x}", user, busy, ui_top, audio_obj);
+    return;
+  }
 
-  uint32_t ev = 0x600CC396u;  // Menu BGM event (UFC)
+  // 1.15.1: the menu music is not one event. sub_82B31BE8 (same in Reborn and Original) plays the music of each
+  // game mode from a table of 28 Wwise events (built on its stack at 0x82B31C98..); the Career menus use the modes
+  // 9-12 (event 0x24DF3138 with a switch per gym), which the Reborn's own R3 code (sub_8325E200) never tried: it
+  // only knew the main menu (0x600CC396) and PRIDE (0x84CEEE2B). Skip whichever of them is playing now.
+  static constexpr uint32_t kMusic[] = {
+      0x600CC396u, 0x84CEEE2Bu, 0x24DF3138u, 0xEB2F5A01u, 0x9B439284u, 0x138E8FB3u, 0xA6E90F60u, 0x0DB192B4u,
+      0x1BFEA6D6u, 0x9F300389u, 0x9741D351u, 0xD51F3A76u, 0x52704664u, 0x08DF567Au, 0x09AB37A8u, 0x29F6DAB7u,
+      0x9838D0A6u, 0xB259FCF0u, 0xF9807364u, 0x9757E022u, 0x0841AF33u, 0x957B5E95u, 0x65693C4Bu, 0x7BAE2EF8u,
+      0xE7357D8Cu, 0xE40A12CCu};
+  uint32_t ev = 0;
   PPCContext c = ctx;
-  c.r3.u64 = ev;
-  sub_827D6650(c, base);
-  if (c.r3.u32 == 0) {
-    ev = 0x84CEEE2Bu;  // Alternate BGM event (PRIDE)
+  for (const uint32_t candidate : kMusic) {
     c = ctx;
-    c.r3.u64 = ev;
-    sub_827D6650(c, base);
-    if (c.r3.u32 == 0) return;
+    c.r3.u64 = candidate;
+    sub_827D6650(c, base);  // non-zero while the event plays
+    if (c.r3.u32 != 0) {
+      ev = candidate;
+      break;
+    }
+  }
+  if (!ev) {
+    REXLOG_INFO("[ufc-music-skip] R3 user={} no menu music playing", user);
+    return;
   }
   cooldown[user] = 30;
   c = ctx;
@@ -202,6 +218,9 @@ extern "C" void __wrap___imp__XamInputGetState(PPCContext& ctx,uint8_t* base) {
    }else if(command=="trophy"){uint32_t id=0;if(in>>id){serial=next;REXLOG_INFO("[ufc-test-input] trophy notice {}: {}",id,REX_KERNEL_STATE()->achievements().ShowAchievementNotification(id));}
    }else if(command=="gpu_capture"){serial=next;shadow_capture_request.store(1);REXLOG_INFO("[ufc-gpu-capture] requested sequence={}",serial);
    }else if(command=="invalidate_gpu"){serial=next;static_cast<rex::graphics::GraphicsSystem*>(REX_KERNEL_STATE()->emulator()->graphics_system())->InvalidateGpuMemory();REXLOG_INFO("[ufc-test-input] GPU memory invalidation requested");
+   }else if(command=="nullcall"){serial=next;  // 1.15.1 (#43): a call through a null pointer on this game thread
+    PPCContext c=ctx;c.last_indirect_target=0;c.r3.u64=0x1234;rex::runtime::ResolveIndirectFunction(0)(c,base);
+    REXLOG_INFO("[ufc-test-input] nullcall survived r3={:08X}",c.r3.u32);
    }else if(command=="quit"){serial=next;REX_KERNEL_STATE()->emulator()->app_context()->RequestDeferredQuit();
    }else if(command=="set"){std::string key,value;if(in>>key>>value;key=="native_x_renderer_frame_log_request"||key=="native_x_renderer_dump_after_ps"||key=="native_x_renderer_skip_ps"||key=="native_x_renderer_depth_pull"||key=="native_x_renderer_shorts_normal_map"||key=="ufc_shadow_receiver_positive"||key=="ufc_shadow_gpu_trace"||key=="ufc_shadow_gpu_trace_path"||key=="execute_unclipped_draw_vs_on_cpu"||key=="ufc_shadow_flip_receiver_y"||key=="ufc_shadow_precise"||key=="ufc_fps_limit"||key=="async_shader_compilation"||key=="clear_memory_page_state"||key=="depth_float24_convert_in_pixel_shader"||key=="depth_float24_round"||key=="readback_resolve"||key=="ht_direct_resolve"||key=="ht_direct_resolve_verify"||key=="ht_direct_resolve_verify_break"||key=="ht_float_constant_runs"||key=="ht_float_constant_runs_verify"||key=="ht_float_constant_runs_verify_break"||key=="ufc_spin_sleep_us"||key=="ufc_spin_backoff"||key=="ufc_cp_fast_registers"||key=="ufc_cp_verify"||key=="ufc_cp_verify_break"){serial=next;rex::cvar::SetFlagByName(key,value);REXLOG_INFO("[ufc-test-input] {}={}",key,value);}
    }else if(command=="readback"){std::string mode;if(in>>mode;mode=="none"||mode=="full"){

@@ -5207,3 +5207,17 @@ ratio) via `native_x_renderer_fill_screen` and `native_x_renderer_aspect` withou
 3. **Hor+ / Vert+ camera projection (`draw.cpp`):** 3D perspective draws scale `P00` by `1 / aspect_factor` for wider
    screens (Hor+) or `P11` by `aspect_factor` for taller screens (Vert+), keeping fighter proportions identical to 16:9
    while revealing additional arena content on the sides. Validated live at 32:9 (`3840x1080`) with zero distortion.
+
+## D162 — Menus and the fight HUD in other aspect ratios (2026-12-18, UFC3MONS)
+
+Follow-up to D158, Vulkan Native only; 16:9 is unchanged.
+
+- **Fighter select:** the fighters are drawn in 3D into the main target, resolved to portrait textures, and the menu is drawn
+  over them. Those draws counted as a fight, so the backdrop stayed in the 16:9 box. From that resolve on, the frame has no
+  live 3D scene (`PortraitResolved`).
+- **Stencil masks:** the quads that cut the menus' text through the stencil (depth function "never") are 2D and go with the text.
+- **Title and footer bars:** a bar that touches one edge of the 16:9 box is drawn again beyond that edge. A bar that touches
+  both edges (Reborn's) has its own ends and stays as it is.
+- **Taller screens (16:10, 4:3, 5:4):** the scoreboard, its clock, the stamina bars and the pause legend keep their distance to
+  the bottom edge.
+- **Left as is:** PRIDE's shorts-colour plate in 4:3 sits slightly higher than in 16:9.

@@ -8,10 +8,13 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <cstring>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 #include <thread>
 
 #include <imgui.h>
@@ -28,6 +31,8 @@
 #include <rex/ui/imgui_dialog.h>
 #include <rex/ui/imgui_drawer.h>
 #include <rex/ui/window.h>
+#include <rex/ui/window_listener.h>
+#include <rex/ui/windowed_app_context.h>
 
 #include "ufc_launcher_ui.h"
 
@@ -105,6 +110,85 @@ uint16_t PadButtons(bool direct) {
   return g_locked_read;
 }
 
+// 1.15.1: the menu frees the mouse itself. Mouse look (mnk_mouse) puts the window in SDL relative mode and hides the
+// cursor; the SDK's keyboard-and-mouse driver undoes that only from a deferred call queued when an input read asks
+// for the mouse state, and only after SetMouseLookActive(false). While F1 is open the game is held at its swap, so
+// the cursor could stay locked and hidden: the menu then got no pointer position and the clicks hit nothing (seen by
+// the player on Reborn and Original). The menu now leaves relative mode, shows the cursor and centres it on the UI
+// thread when it opens, and puts back exactly what it found when it closes; if the driver released the mouse in the
+// meantime, its next read captures it again, as after any focus change. SDL3 is linked through the SDK; its headers
+// are not on this unit's include path.
+struct SDL_Window;
+extern "C" {
+SDL_Window* SDL_GetKeyboardFocus();
+SDL_Window** SDL_GetWindows(int* count);
+void SDL_free(void* mem);
+bool SDL_GetWindowRelativeMouseMode(SDL_Window* window);
+bool SDL_SetWindowRelativeMouseMode(SDL_Window* window, bool enabled);
+bool SDL_CursorVisible();
+bool SDL_ShowCursor();
+bool SDL_HideCursor();
+bool SDL_GetWindowSize(SDL_Window* window, int* w, int* h);
+void SDL_WarpMouseInWindow(SDL_Window* window, float x, float y);
+void SDL_PumpEvents();
+uint64_t SDL_GetTicksNS();
+float SDL_GetWindowPixelDensity(SDL_Window* window);
+bool SDL_AddEventWatch(bool (*filter)(void* userdata, void* event), void* userdata);
+void SDL_RemoveEventWatch(bool (*filter)(void* userdata, void* event), void* userdata);
+}
+namespace {
+// Evidence for mouse reports: the left presses SDL collected while F1 was open, and how late the latest one came.
+std::atomic<uint32_t> g_left_presses{0};
+std::atomic<uint64_t> g_press_delay_ns{0};
+// While F1 is open the clicks reached the menu late (up to 2.5 s: SDL_WaitEvent collects the system's events only when its
+// queue is empty, and the menu's paints keep one queued), and a press that came together with its release was no click at
+// all for the SDK's ImGui drawer, which only keeps the current state. About half were lost. The menu now has the events
+// collected at every frame, takes the presses and releases from SDL itself, with their place, and hands them to ImGui's
+// queue, which shows each of them in a frame of its own.
+struct Button { float x, y; int button; bool down; };
+std::mutex g_buttons_mutex;
+std::vector<Button> g_buttons;
+void KeepButton(const uint8_t* event, bool down) {
+  uint32_t which;
+  std::memcpy(&which, event + 20, 4);
+  const int button = event[24] == 1 ? 0 : event[24] == 3 ? 1 : -1;  // SDL: 1 left, 3 right
+  if (button < 0 || which == 0xFFFFFFFFu) return;                   // touches keep their own way
+  Button b{0, 0, button, down};
+  std::memcpy(&b.x, event + 28, 4);
+  std::memcpy(&b.y, event + 32, 4);
+  std::lock_guard lock(g_buttons_mutex);
+  g_buttons.push_back(b);
+}
+bool WatchLeftPresses(void*, void* event) {
+  uint32_t type;                             // SDL_MouseButtonEvent: type, reserved, timestamp, windowID, which, button
+  std::memcpy(&type, event, 4);
+  if (type == 0x401u || type == 0x402u) KeepButton(static_cast<const uint8_t*>(event), type == 0x401u);
+  if (type != 0x401u || static_cast<const uint8_t*>(event)[24] != 1) return true;  // SDL_EVENT_MOUSE_BUTTON_DOWN
+  uint64_t stamp;
+  std::memcpy(&stamp, static_cast<const uint8_t*>(event) + 8, 8);
+  const uint64_t now = SDL_GetTicksNS();
+  if (now > stamp && now - stamp > g_press_delay_ns) g_press_delay_ns = now - stamp;
+  ++g_left_presses;
+  return true;
+}
+// With the menu open the presses come from the queue above only, so that none counts twice. The releases still pass: the
+// game's mouse driver may be waiting for one.
+struct PressBlocker final : rex::ui::WindowInputListener {
+  void OnMouseDown(rex::ui::MouseEvent& e) override {
+    if (g_open && (e.button() == rex::ui::MouseEvent::Button::kLeft || e.button() == rex::ui::MouseEvent::Button::kRight))
+      e.set_handled(true);
+  }
+} g_press_blocker;
+SDL_Window* GameSdlWindow() {
+  if (SDL_Window* focus = SDL_GetKeyboardFocus()) return focus;
+  int count = 0;
+  SDL_Window** windows = SDL_GetWindows(&count);
+  SDL_Window* first = windows && count > 0 ? windows[0] : nullptr;
+  SDL_free(windows);
+  return first;
+}
+}  // namespace
+
 class GameMenu final : public rex::ui::ImGuiDialog {
  public:
   GameMenu(rex::ui::ImGuiDrawer* drawer, rex::ui::Window* window) : ImGuiDialog(drawer), drawer_(drawer), window_(window) {}
@@ -127,14 +211,62 @@ class GameMenu final : public rex::ui::ImGuiDialog {
     g_open = open;
     if (open) mouse_look_ = rex::input::mnk::IsMouseLookActive();
     rex::input::mnk::SetMouseLookActive(!open && mouse_look_);  // the menu needs the cursor
+    FreeMouse(open);
     ufc::ShowGameMenu(pages_.get(), open);
     REXLOG_INFO("[ufc-game-menu] {}", open ? "opened" : "closed");
   }
 
-  void OnDraw(ImGuiIO&) override {
+  // OnDraw and Show run on the UI thread, the one SDL wants these calls on.
+  void FreeMouse(bool open) {
+    if (open) {
+      sdl_window_ = GameSdlWindow();
+      if (!sdl_window_) return;
+      was_relative_ = SDL_GetWindowRelativeMouseMode(sdl_window_);
+      was_hidden_ = !SDL_CursorVisible();
+      if (was_relative_) SDL_SetWindowRelativeMouseMode(sdl_window_, false);
+      if (was_hidden_) SDL_ShowCursor();
+      if (was_relative_) {  // the pointer was locked where the game left it: start from the middle of the menu
+        int w = 0, h = 0;
+        if (SDL_GetWindowSize(sdl_window_, &w, &h) && w > 0 && h > 0) SDL_WarpMouseInWindow(sdl_window_, w * .5f, h * .5f);
+      }
+      clicks_logged_ = 0;
+      g_left_presses = 0;
+      { std::lock_guard lock(g_buttons_mutex); g_buttons.clear(); }
+      g_press_delay_ns = 0;
+      clicks_seen_ = 0;
+      SDL_AddEventWatch(WatchLeftPresses, nullptr);
+      if (!std::exchange(blocker_added_, true)) window_->AddInputListener(&g_press_blocker, SIZE_MAX);
+      REXLOG_INFO("[ufc-game-menu] mouse freed (relative={} hidden={})", was_relative_, was_hidden_);
+      return;
+    }
+    if (!sdl_window_) return;
+    SDL_RemoveEventWatch(WatchLeftPresses, nullptr);
+    REXLOG_INFO("[ufc-game-menu] left presses {}, clicks seen {}, latest press came {} ms late", g_left_presses.load(),
+                clicks_seen_, g_press_delay_ns.load() / 1000000);
+    if (was_relative_ && mouse_look_) SDL_SetWindowRelativeMouseMode(sdl_window_, true);
+    if (was_hidden_) SDL_HideCursor();
+    sdl_window_ = nullptr;
+  }
+
+  void OnDraw(ImGuiIO& io) override {
     if (!REXCVAR_GET(ufc_quit_panel)) { g_toggle_request = false; return; }
-    const uint16_t pad = PadButtons(g_open);
+    if (g_open && io.MouseClicked[0] && clicks_logged_ < 8) {  // evidence for mouse reports, a few per opening
+      ++clicks_logged_;
+      REXLOG_INFO("[ufc-game-menu] click at {:.0f},{:.0f} of {:.0f}x{:.0f}", io.MousePos.x, io.MousePos.y,
+                  io.DisplaySize.x, io.DisplaySize.y);
+    }
     const auto now = Clock::now();
+    if (g_open && io.MouseClicked[0]) ++clicks_seen_;
+    if (g_open && sdl_window_) {
+      std::vector<Button> buttons;
+      { std::lock_guard lock(g_buttons_mutex); buttons.swap(g_buttons); }
+      const float scale = SDL_GetWindowPixelDensity(sdl_window_) * float(window_->GetMediumDpi()) / float(window_->GetDpi());
+      for (const Button& b : buttons) {
+        io.AddMousePosEvent(b.x * scale, b.y * scale);
+        io.AddMouseButtonEvent(b.button, b.down);
+      }
+    }
+    const uint16_t pad = PadButtons(g_open);
     const bool combo = (pad & kBack) && (pad & kStart);
     if (!combo) { combo_since_.reset(); combo_fired_ = false; }
     else if (!combo_since_) combo_since_ = now;
@@ -155,6 +287,8 @@ class GameMenu final : public rex::ui::ImGuiDialog {
       const auto moment = Clock::now();
       if (next_paint_ > moment && next_paint_ - moment <= kFrame) std::this_thread::sleep_until(next_paint_);
       next_paint_ = std::max(next_paint_ + kFrame, Clock::now());
+      // Between paints: a paint must not be entered from inside another.
+      window_->app_context().CallInUIThreadDeferred([] { SDL_PumpEvents(); });
       window_->RequestPaint();
     }
   }
@@ -165,6 +299,11 @@ class GameMenu final : public rex::ui::ImGuiDialog {
   std::optional<Clock::time_point> combo_since_, test_until_;
   Clock::time_point next_paint_{};
   bool combo_fired_ = false, mouse_look_ = true;
+  SDL_Window* sdl_window_ = nullptr;
+  bool was_relative_ = false, was_hidden_ = false;
+  int clicks_logged_ = 0;
+  uint32_t clicks_seen_ = 0;
+  bool blocker_added_ = false;
 };
 
 // Pausing waits for the audio thread, which may itself wait for the stopped game: never on the game's thread.

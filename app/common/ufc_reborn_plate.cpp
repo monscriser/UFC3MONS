@@ -13,6 +13,7 @@
 #include <rex/cvar.h>
 #include <rex/logging.h>
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -21,6 +22,10 @@ REXCVAR_DEFINE_BOOL(ufc_reborn_plate_layout, true, "UFC",
                     "Reborn: the tale-of-the-tape plate's dark background under REC/CARTEL as wide as its cell");
 
 extern "C" void __imp__sub_83671400(PPCContext& ctx, uint8_t* base);
+extern "C" void __imp__sub_8366E700(PPCContext& ctx, uint8_t* base);
+extern "C" void __imp__sub_8366E600(PPCContext& ctx, uint8_t* base);
+extern "C" void __imp__sub_8366F200(PPCContext& ctx, uint8_t* base);
+extern "C" void __imp__sub_8366FB00(PPCContext& ctx, uint8_t* base);
 
 namespace {
 constexpr uint32_t kNodeSize = 316;
@@ -59,4 +64,81 @@ REX_HOOK_RAW(sub_83671400) {
   store(uv + 36, right);
   store(uv + 48, right);
   store(uv + 60, left);
+}
+
+// 1.15.1: the plate's state belongs to the thread that draws it.
+//
+// sub_8366E000 draws a patched copy of a plate node (on its own stack) and tells the rest of the Reborn patch about it
+// through globals: 0x8369A900 the edition of the plate (0: none), +8 the node, +12 its scale, +16 its index. The game
+// draws the HUD on more than one thread. While the plate was drawn on one, the stamina bars drawn on another found
+// the globals set and used a node that was not theirs: sub_8366FB00 then followed a null pointer and the game closed
+// a few seconds into a fight ("read of guest 0x00000004", lr 822218E8). Two plates at once also left the globals set
+// for good, with the address of a stack frame that was gone.
+//
+// Fix: sub_8366E700 (the draw itself, only called by sub_8366E000) notes the state for its thread. The functions that
+// read the globals get that state back, or, on a thread that draws no plate, take the game's own path.
+REXCVAR_DEFINE_BOOL(ufc_reborn_plate_guard, true, "UFC",
+                    "Reborn: keep the tale-of-the-tape plate's state to the thread that draws it (issue #43)");
+
+namespace {
+constexpr uint32_t kPlateState = 0x8369A900u;
+struct PlateState { uint32_t edition = 0, node = 0, scale = 0, index = 0; };
+thread_local PlateState t_plate;
+
+// True: the Reborn patch may read the globals. False: this thread draws no plate.
+bool OwnPlate(uint8_t* base, uint32_t lr) {
+  if (!REXCVAR_GET(ufc_reborn_plate_guard)) return true;
+  const uint32_t edition = REX_LOAD_U32(kPlateState);
+  if (!t_plate.edition) {
+    if (edition) {
+      static std::atomic<uint32_t> ignored{0};
+      const uint32_t n = ++ignored;
+      if (n <= 4 || (n & (n - 1)) == 0) {
+        REXLOG_INFO("[ufc-reborn-plate] state of another thread ignored n={} edition={} node={:08X} lr={:08X}", n, edition,
+                    REX_LOAD_U32(kPlateState + 8), lr);
+      }
+    }
+    return false;
+  }
+  if (edition != t_plate.edition || REX_LOAD_U32(kPlateState + 8) != t_plate.node) {
+    REX_STORE_U32(kPlateState + 0, t_plate.edition);
+    REX_STORE_U32(kPlateState + 8, t_plate.node);
+    REX_STORE_U32(kPlateState + 12, t_plate.scale);
+    REX_STORE_U32(kPlateState + 16, t_plate.index);
+  }
+  return true;
+}
+}  // namespace
+
+REX_HOOK_RAW(sub_8366E700) {
+  const PlateState outer = t_plate;
+  // r1 is still sub_8366E000's frame: 104 holds the edition it found for this node.
+  t_plate = {REX_LOAD_U32(ctx.r1.u32 + 104), ctx.r4.u32, REX_LOAD_U32(kPlateState + 12), ctx.r10.u32};
+  __imp__sub_8366E700(ctx, base);
+  t_plate = outer;
+}
+
+REX_HOOK_RAW(sub_8366E600) {
+  if (OwnPlate(base, uint32_t(ctx.lr))) return __imp__sub_8366E600(ctx, base);
+  ctx.r11.s64 = -2091450368;  // the instruction the patch replaced
+  sub_8325D834(ctx, base);
+}
+
+REX_HOOK_RAW(sub_8366F200) {
+  if (OwnPlate(base, uint32_t(ctx.lr))) return __imp__sub_8366F200(ctx, base);
+  ctx.r29.u64 = ctx.r3.u64;  // the instruction the patch replaced
+  sub_82C6D38C(ctx, base);
+}
+
+REX_HOOK_RAW(sub_8366FB00) {
+  bool own = OwnPlate(base, uint32_t(ctx.lr));
+  if (own && REXCVAR_GET(ufc_reborn_plate_guard)) {
+    const uint32_t node = REX_LOAD_U32(kPlateState + 8);
+    const uint32_t definition = node ? REX_LOAD_U32(node + 4) : 0;
+    own = !node || (definition && REX_LOAD_U32(definition + 4));  // a node without a shape has no rectangle to note
+  }
+  if (own) return __imp__sub_8366FB00(ctx, base);
+  ctx.fpscr.disableFlushMode();
+  REX_STORE_U32(ctx.r1.u32 + 184, std::bit_cast<uint32_t>(float(ctx.f0.f64)));  // the instruction the patch replaced
+  sub_8325DA78(ctx, base);
 }

@@ -116,9 +116,19 @@ class DrawPath {
   // The next draws are a 2D layer kept at the game's aspect ratio (native_x_renderer::SetGameAspectBox, D43).
   void SetAspectBox(bool on) { aspect_box_ = on; }
   void ResetWideScene() {
-    prev_frame_vs_portraits_ = (frame_3d_draw_count_ >= 10);
+    prev_frame_vs_portraits_ = frame_portraits_resolved_ || frame_3d_draw_count_ >= 10;
+    frame_portraits_resolved_ = false;
+    bottom_anchored_ = false;
     frame_3d_draw_count_ = 0;
     frame_menu_picture_count_ = 0;
+  }
+  // D162: the fighter-select screen draws its 3D fighters into the main target, resolves each into a portrait texture
+  // and only then draws the menu over them: from that resolve on the frame has no live 3D scene. Its draws used to count
+  // as a fight, so the backdrop stayed in the 16:9 box (gray sides, or gray top and bottom, in every other ratio).
+  void PortraitResolved() {
+    if (!frame_3d_draw_count_) return;
+    frame_portraits_resolved_ = true;
+    frame_3d_draw_count_ = 0;
   }
   bool frame_has_3d_scene() const { return frame_3d_draw_count_ >= 32; }
   // The next draws are the main 3D view's (D47): those into targets of this guest size are shifted by the
@@ -252,6 +262,8 @@ class DrawPath {
   uint32_t frame_3d_draw_count_ = 0;  // D158: count of full-width 3D scene draws this frame (menus have <32, fights have >100)
   uint32_t frame_menu_picture_count_ = 0;  // D158: menu/VS 3D fighter composites (prevents cover-zoom cropping UFC top logo)
   bool prev_frame_vs_portraits_ = false;
+  bool frame_portraits_resolved_ = false;  // D162
+  bool bottom_anchored_ = false;           // D162: the last 2D draw with known bounds went to the bottom edge
   std::vector<uint32_t> point_sampled_;  // UFC3MONS: see point_sampled()
   bool wait_for_pipelines_ = false;  // D101
   bool steady_pass_ = false;         // D126

@@ -1355,5 +1355,9 @@
     "{data}/reborn/user",
     "{data}/original/user",
     "{data}/original-iso/user"
-  ]
+  ],
+  "mods": {
+    "loader": "hmm",
+    "user": "UFC3MONS"
+  }
 }

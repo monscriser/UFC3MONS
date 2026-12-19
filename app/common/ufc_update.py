@@ -39,7 +39,8 @@ RESERVED = re.compile(r"(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?\Z", re.I)
 WINDOWS_ENTRY = {"UFC3.exe", "Launcher-Config.exe"}
 WINDOWS_DATA = {
     "libc++.dll", "libunwind.dll", "librexruntime.dll", "rexgpu-xenos.dll", "rexgpu-native.dll",
-    "ufc3-launcher-l1.exe", "ufc3-original-v48.exe", "THIRD_PARTY_NOTICES.md", "ufc_update.py",
+    "ufc3-launcher-l1.exe", "ufc3-original-v48.exe",
+    "ufc3-launcher-l1-standard.exe", "ufc3-original-v48-standard.exe", "THIRD_PARTY_NOTICES.md", "ufc_update.py",
     "amd_fidelityfx_vk.dll", "nvngx_dlss.dll", "nvngx_dlssg.dll", "libxess.dll",
 }
 WINDOWS_RUNTIME_FILE = re.compile(

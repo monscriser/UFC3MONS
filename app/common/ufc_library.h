@@ -280,7 +280,8 @@ inline int EffectiveGameLanguage(int preference) {
 struct Settings{
  bool fullscreen=true,fps=false,keyboard=true,mouse=true,vsync=true,write_logs=false,full_training_rewards=false,full_technique_rewards=false,max_skill_training=false,multi_skill_training=false,double_creds=false,early_submit=true,memory_watch_blocks=true,gpu_timing_diag=false,gym_layout_fix=true,performance_diag=false,diagnostics=false,async_shaders=false,fsr1=false,steady_skin_light=false,trophy_notice=true,trophy_sound=true,trophy_xbox=false;int output=0,game_language=AutomaticGameLanguage,ui_language=0,launcher_background=0,texture_filter=3,present_mode=0;float sensitivity=1.f;
  bool moved_to_native=false;  // this load replaced a saved Vulkan Legacy: tell the player once
- int renderer=1,native_internal=1,native_present_mode=0,antialiasing=2,upscaling=0,frame_generation=0,generation_by=0,shadows=0,button_icons=0,native_aspect_ratio=1,native_aspect_width=2560,native_aspect_height=1080;
+ int game_build=0;  // 1.15.2: 0 PGO, 1 STANDARD (ufc_session.h SelectedGameBinary)
+ int native_internal=1,native_present_mode=0,antialiasing=2,upscaling=0,frame_generation=0,generation_by=0,shadows=0,button_icons=0,native_aspect_ratio=1,native_aspect_width=2560,native_aspect_height=1080;
  bool native_fsr1=false,native_fullscreen=true,exclusive_fullscreen=false;
  std::array<std::string,24> binds;
  Settings(){for(size_t i=0;i<binds.size();++i)binds[i]=BindDefaults[i];}
@@ -334,7 +335,7 @@ struct Settings{
    text << field.key << '=' << std::clamp(this->*field.member, 0, field.maximum) << '\n';
   text << "sensitivity=" << std::setprecision(std::numeric_limits<float>::max_digits10)
        << (std::isfinite(sensitivity) ? std::clamp(sensitivity, 0.01f, 20.f) : 1.f)
-       << "\nrenderer=" << (renderer == 1 ? "native" : "xenos") << "\nnative_default=1\n";
+       << "\nrenderer=native\nnative_default=1\n";  // the only renderer; 1.15 and earlier read it
   for (size_t i = 0; i < binds.size(); ++i)
    text << "keybind_" << BindNames[i] << '=' << (ValidBind(binds[i]) ? binds[i] : BindDefaults[i]) << '\n';
   for (const auto& [key, value] : values_) text << key << '=' << value << '\n';
@@ -415,7 +416,7 @@ struct Settings{
  static constexpr struct IntField { const char* key; int Settings::*member; int maximum; } IntFields[] = {
   {"output", &Settings::output, 3}, {"game_language", &Settings::game_language, AutomaticGameLanguage},
   {"ui_language", &Settings::ui_language, 1}, {"launcher_background", &Settings::launcher_background, 2}, {"texture_filter", &Settings::texture_filter, 5}, {"antialiasing", &Settings::antialiasing, 7}, {"shadows", &Settings::shadows, 2}, {"upscaling", &Settings::upscaling, 4}, {"frame_generation", &Settings::frame_generation, 2}, {"generation_by", &Settings::generation_by, 1}, {"button_icons", &Settings::button_icons, 4},
-  {"present_mode", &Settings::present_mode, 2},
+  {"present_mode", &Settings::present_mode, 2}, {"game_build", &Settings::game_build, 1},
   {"native_internal", &Settings::native_internal, 5}, {"native_present_mode", &Settings::native_present_mode, 2},
   {"native_aspect_ratio", &Settings::native_aspect_ratio, 7},
   {"native_aspect_width", &Settings::native_aspect_width, 15360},
@@ -513,11 +514,12 @@ struct Settings{
     sensitivity = std::clamp(parsed, 0.01f, 20.f);
    values_.erase(value);
   }
-  // Vulkan Native became the default: a Legacy choice saved before that changes once.
-  const bool native = values_.contains("renderer") && values_.at("renderer") == "native";
-  const bool migrated = !values_.erase("native_default") && !native;
-  renderer = native || migrated;
-  moved_to_native = migrated && !fresh;
+  // 1.15.2: Vulkan Native is the only renderer the launcher offers; a saved Legacy becomes Native, with one notice.
+  // RecompLauncher writes only the options the player changed, and its 1.15.2 profile has no renderer option: a file of
+  // its own without that key is not an old Legacy choice.
+  const bool native = values_.contains("renderer") ? values_.at("renderer") == "native" : ManagedByRecompLauncher();
+  values_.erase("native_default");
+  moved_to_native = !native && !fresh;
   values_.erase("renderer");
   if (moved_to_native && before_native) {  // keep the player's picture settings
    native_fullscreen = fullscreen;

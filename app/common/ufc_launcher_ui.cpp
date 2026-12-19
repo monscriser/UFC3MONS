@@ -28,7 +28,6 @@
 #include <cstring>
 #include "ufc_preserve.h"
 #include "ufc_shader_cleanup.h"
-#include "ufc_shader_seed.h"
 #include "ufc_mods.h"
 #include "ufc_save_editor.h"
 #include "ufc_save_backup.h"
@@ -41,8 +40,6 @@ REXCVAR_DEFINE_BOOL(ufc_trophy_sound,true,"UFC","Play a sound in the game when a
 REXCVAR_DEFINE_BOOL(ufc_trophy_xbox,false,"UFC","Draw the achievement notice like the Xbox 360's");
 void ufc::achievements::PlayUnlockSound(){PlaySound();}
 
-REXCVAR_DEFINE_BOOL(ufc_shader_seed_on_launch, false, "UFC",
-                    "Merge bundled pipeline descriptions before gameplay starts");
 REXCVAR_DEFINE_BOOL(ufc_exclusive_fullscreen, false, "Display",
                     "Fullscreen changes the monitor's resolution instead of covering the desktop");
 
@@ -361,18 +358,15 @@ class Launcher final:public rex::ui::ImGuiDialog{
  void Save(){SyncBinds();settings_.Save(installation_.game);saved_=settings_.Text();status_.Set([&]{return std::string(L("Preferências salvas.","Preferences saved.","Preferencias guardadas."));});}
  // The last guarded action failed: the footer shows the warning icon instead of the check until the next one succeeds.
  bool status_error_=false;
- // The shaders compiled once before the first game (Legacy: the game hidden with --ufc_precompile_only; Native: D129's
+ // The shaders compiled once before the first game (D129's
  // preparation). JOGAR starts it when the stamp is missing or from another build, then the game when it ends.
- bool precompiling_=false,precompile_native_=false,play_after_precompile_=false;
+ bool precompiling_=false,play_after_precompile_=false;
  // P14.10: progress of the pre-compile run. The game logs one "Creating graphics pipeline state" line per pipeline
  // it creates from the storage; the total is the number of records in the player's pipeline file after the merge.
  int precompile_total_=0,precompile_done_=0;std::chrono::steady_clock::time_point precompile_poll_{};
  void PollPrecompile(){
   const auto now=std::chrono::steady_clock::now();if(now-precompile_poll_<std::chrono::milliseconds(300))return;precompile_poll_=now;
-  if(precompile_native_){std::string state;int done=0,total=0;if(NativePrecompileProgress(installation_.game,done,total,state)){precompile_total_=total;precompile_done_=std::min(done,total);}return;}
-  const auto log=ReadText(PrecompileLog(installation_.game));int count=0;
-  for(size_t at=log.find("Creating graphics pipeline state");at!=std::string::npos;at=log.find("Creating graphics pipeline state",at+1))++count;
-  precompile_done_=std::min(count,precompile_total_);
+  std::string state;int done=0,total=0;if(NativePrecompileProgress(installation_.game,done,total,state)){precompile_total_=total;precompile_done_=std::min(done,total);}
  }
  // P14.9 Mods tab.
  std::shared_ptr<ModPick> mod_picker_=std::make_shared<ModPick>();std::vector<ModFile> mods_;bool mods_loaded_=false;
@@ -403,28 +397,16 @@ class Launcher final:public rex::ui::ImGuiDialog{
  }
  void StartPrecompile(){
   Prepare();if(!prepared_||!Missing().empty())return;Save();
-  precompile_native_=settings_.renderer==1;precompile_total_=precompile_done_=0;
-  if(!precompile_native_){
-   MergeShaderSeed(bundle_,installation_.game);
-   std::error_code e;const auto file=ShaderStorageDir(installation_.game)/(std::string(kShaderTitle)+".fbo.vk.xpso");const auto size=fs::file_size(file,e);
-   precompile_total_=!e&&size>12?int((size-12)/kPipelineRecord):0;
-  }
+  precompile_total_=precompile_done_=0;
   session_.Start(bundle_,installation_,settings_,true);precompiling_=true;
  }
  // JOGAR: the game, after the shaders' first compilation when it is still due.
  void StartGame(){
   Prepare();
   Save();
-  if(ShadersPending(bundle_,installation_.game,settings_.renderer==1)){
+  if(ShadersPending(bundle_,installation_.game)){
    StartPrecompile();
    if(precompiling_){play_after_precompile_=true;return;}
-  }
-  if(settings_.renderer==0&&REXCVAR_GET(ufc_shader_seed_on_launch)){
-   try{
-    const auto seed=MergeShaderSeed(bundle_,installation_.game);
-    REXLOG_INFO("[ufc-shader-seed] found={} format_mismatch={} shaders={} pipelines={}",
-                seed.seed_found,seed.format_mismatch,seed.shaders,seed.pipelines);
-   }catch(const std::exception& e){REXLOG_WARN("[ufc-shader-seed] merge failed: {}",e.what());}
   }
   session_.Start(bundle_,installation_,settings_);
   status_.Set([&]{return std::string(L("Jogo iniciado.","Game started.","Juego iniciado."));});
@@ -640,7 +622,7 @@ class Launcher final:public rex::ui::ImGuiDialog{
  std::chrono::steady_clock::time_point next_video_recovery_read_;
 
  void RecoveryOptions(bool home){
-  if(settings_.renderer!=1||Busy()||!Ready(installation_))return;
+  if(Busy()||!Ready(installation_))return;
   const auto file=GraphicsRecovery::File(installation_.game,true);
   const auto now=std::chrono::steady_clock::now();
   if(file!=video_recovery_file_||now>=next_video_recovery_read_){
@@ -658,12 +640,10 @@ class Launcher final:public rex::ui::ImGuiDialog{
    if(video_recovery_.has_last_good&&StyledButton(L("Restaurar último vídeo funcional",
        "Restore last working video settings","Restaurar el último vídeo funcional"),ImVec2(0,0),false))
     Guard([&]{video_recovery_.Restore(settings_,true);Save();});
-   if(StyledButton(L("Usar Vulkan Legacy","Use Vulkan Legacy","Usar Vulkan Legacy"),ImVec2(0,0),false))
-    Guard([&]{settings_.renderer=0;Save();});
    ImGui::BeginDisabled(!prepared_||!Missing().empty());
-   if(StyledButton(L("Jogar em modo seguro (Legacy 720p em janela)",
-                     "Play in safe mode (windowed Legacy at 720p)",
-                     "Jugar en modo seguro (Legacy a 720p en ventana)"),ImVec2(0,0),false))
+   if(StyledButton(L("Jogar em modo seguro (720p em janela, sem efeitos extras)",
+                     "Play in safe mode (windowed 720p, no extra effects)",
+                     "Jugar en modo seguro (720p en ventana, sin efectos extra)"),ImVec2(0,0),false))
     Guard([&]{Prepare();session_.Start(bundle_,installation_,settings_,false,true);});
    ImGui::EndDisabled();
   }else if(StyledButton(L("O jogo ficou com a tela preta",
@@ -739,7 +719,7 @@ class Launcher final:public rex::ui::ImGuiDialog{
  void NativeNotice(){
   if(settings_.moved_to_native){
    settings_.moved_to_native=false;
-   const auto marker=RegistryDirectory()/"config/native-notice-shown.txt";
+   const auto marker=RegistryDirectory()/"config/legacy-removed-shown.txt";
    std::error_code error;
    if(!fs::exists(marker,error)){
     Guard([&]{Save();});
@@ -752,7 +732,7 @@ class Launcher final:public rex::ui::ImGuiDialog{
   if(ImGui::BeginPopupModal(L("Vulkan Native ativado###native-notice","Vulkan Native is on###native-notice","Vulkan Native activado###native-notice"),
                             nullptr,ImGuiWindowFlags_AlwaysAutoResize)){
    ImGui::PushTextWrapPos(ImGui::GetFontSize()*24);
-   ImGui::TextWrapped("%s",L("Seu jogo agora usa o Vulkan Native, o renderizador recomendado. Se preferir o Legacy, troque na aba Gráficos.","Your game now uses Vulkan Native, the recommended renderer. If you prefer Legacy, change it in the Graphics tab.","Tu juego ahora usa Vulkan Native, el renderizador recomendado. Si prefieres Legacy, cámbialo en la pestaña Gráficos."));
+   ImGui::TextWrapped("%s",L("O Vulkan Legacy saiu do launcher. Seu jogo agora usa o Vulkan Native, e suas outras opções foram mantidas.","Vulkan Legacy is no longer in the launcher. Your game now uses Vulkan Native, and your other options were kept.","Vulkan Legacy ya no está en el launcher. Tu juego ahora usa Vulkan Native y tus otras opciones se mantuvieron."));
    ImGui::PopTextWrapPos();
    ImGui::Spacing();
    if(StyledButton(L("Entendi","Got it","Entendido"),ImVec2(0,34),true))ImGui::CloseCurrentPopup();
@@ -764,16 +744,22 @@ class Launcher final:public rex::ui::ImGuiDialog{
  void Video(){
   BeginCard("VideoCard",ImVec2(0,0));
   CardTitle(L("Vídeo","Video","Vídeo"),nullptr);
-  const char* renderers[]={
-   L("Vulkan Native - Recomendado","Vulkan Native - Recommended","Vulkan Native - Recomendado"),
-   L("Vulkan Legacy - Compatibilidade","Vulkan Legacy - Compatibility","Vulkan Legacy - Compatibilidad"),
-  };
-  int renderer=1-settings_.renderer;
-  if(graphics_options::Choice(L("Renderizador","Renderer","Renderizador"),&renderer,renderers,2))settings_.renderer=1-renderer;
-  const bool native=settings_.renderer==1;
-  if(native)graphics_options::Quality(settings_,bundle_,L,Muted);
+  // 1.15.2: PGO or STANDARD took the place of the renderer choice.
+  const char* builds[]={"PGO","STANDARD"};
+  std::error_code build_error;
+  const bool has_standard=fs::is_regular_file(StandardGameBinary(bundle_,original_),build_error);
+  ImGui::BeginDisabled(!has_standard);
+  graphics_options::Choice(L("Versão do jogo","Game version","Versión del juego"),&settings_.game_build,builds,2);
+  ImGui::EndDisabled();
+  Muted(L("PGO: otimizada com base em lutas reais gravadas, para usar menos processador.",
+          "PGO: optimized from recorded real fights, to use less of the processor.",
+          "PGO: optimizada a partir de peleas reales grabadas, para usar menos procesador."));
+  Muted(L("STANDARD: sem essa otimização. Escolha esta se a PGO travar ou render menos FPS no seu PC.",
+          "STANDARD: without that optimization. Choose this one if PGO stutters or gives fewer FPS on your PC.",
+          "STANDARD: sin esa optimización. Elige esta si PGO da tirones o menos FPS en tu PC."));
+  graphics_options::Quality(settings_,bundle_,L,Muted);
   RecoveryOptions(false);
-  bool& fullscreen=native?settings_.native_fullscreen:settings_.fullscreen;
+  bool& fullscreen=settings_.native_fullscreen;
   const char* modes[]={L("Janela","Window","Ventana"),
                        L("Tela cheia sem bordas","Borderless fullscreen","Pantalla completa sin bordes"),
                        L("Tela cheia","Fullscreen","Pantalla completa")};
@@ -782,13 +768,9 @@ class Launcher final:public rex::ui::ImGuiDialog{
    fullscreen=mode!=0;
    settings_.exclusive_fullscreen=mode==2;
   }
-  if(native)graphics_options::Choice(L("Resolução","Resolution","Resolución"),&settings_.native_internal,NativeInternalLabels,NativeInternalCount);
-  else{
-   const char* sizes[]={"720p","1080p","1440p","2160p"};
-   graphics_options::Choice(L("Resolução","Resolution","Resolución"),&settings_.output,sizes,4);
-  }
+  graphics_options::Choice(L("Resolução","Resolution","Resolución"),&settings_.native_internal,NativeInternalLabels,NativeInternalCount);
   Muted(L("Quanto maior, mais nítida a imagem e mais trabalho para a placa de vídeo.","Higher looks sharper and works the graphics card harder.","Cuanto mayor, más nítida la imagen y más trabajo para la tarjeta gráfica."));
-  if(native){
+  {
    const char* aspects[]={
     "16:9",
     L("Automático (padrão)","Automatic (default)","Automático (predeterminado)"),
@@ -808,22 +790,19 @@ class Launcher final:public rex::ui::ImGuiDialog{
    Muted(L("Automático identifica a proporção da sua tela ao abrir. 16:9 mantém o enquadramento original; proporções maiores mostram mais da arena sem esticar os lutadores.","Automatic detects your screen aspect ratio on launch. 16:9 keeps the original framing; wider ratios show more of the arena without stretching fighters.","Automático detecta la relación de aspecto de tu pantalla al abrir. 16:9 mantiene el encuadre original; proporciones más anchas muestran más de la arena sin estirar a los luchadores."));
   }
   // FSR 1 sits with the resolution it enlarges.
-  if(native){
+  {
    graphics_options::Toggle(L("Ampliação AMD FSR 1","AMD FSR 1 upscaling","Escalado AMD FSR 1"),&settings_.native_fsr1);
    Muted(L("Melhora a nitidez quando a resolução do jogo é menor que a da tela.","Sharpens the picture when the game's resolution is lower than the screen's.","Mejora la nitidez cuando la resolución del juego es menor que la de la pantalla."));
-  }else{
-   graphics_options::Toggle(L("Ampliação AMD FSR 1 (menos uso da placa de vídeo)","AMD FSR 1 upscaling (lower graphics card use)","Escalado AMD FSR 1 (menos uso de la tarjeta gráfica)"),&settings_.fsr1);
-   Muted(L("O jogo desenha em 720p e amplia a imagem até a resolução escolhida. Bom para PCs fracos e ROG Ally. Não funciona em telas 16:10, como a do Steam Deck.","The game renders at 720p and enlarges the picture to the chosen resolution. Good for weaker PCs and the ROG Ally. Has no effect on 16:10 screens such as the Steam Deck.","El juego dibuja a 720p y amplía la imagen hasta la resolución elegida. Bueno para PCs modestos y ROG Ally. No funciona en pantallas 16:10, como la del Steam Deck."));
   }
   graphics_options::Toggle(L("Mostrar contador de FPS","Show FPS counter","Mostrar contador de FPS"),&settings_.fps);
   Muted(L("O jogo roda sempre a 60 FPS. Acima disso, a luta ficaria acelerada.","The game always runs at 60 FPS. Any higher and the fight would speed up.","El juego siempre va a 60 FPS. Por encima, la pelea se aceleraría."));
   {const char* presents[]={L("Mailbox (recomendado)","Mailbox (recommended)","Mailbox (recomendado)"),"FIFO",L("Desligado","Off","Desactivado")};
-   graphics_options::Choice(L("Vsync","VSync","VSync"),native?&settings_.native_present_mode:&settings_.present_mode,presents,3);
+   graphics_options::Choice(L("Vsync","VSync","VSync"),&settings_.native_present_mode,presents,3);
    Muted(L("Mailbox responde rápido e não rasga a imagem. FIFO demora um pouco mais. Desligado é o mais rápido, mas a imagem pode rasgar.","Mailbox responds quickly without tearing. FIFO is slightly slower. Off is the quickest, but the picture may tear.","Mailbox responde rápido y no rasga la imagen. FIFO tarda un poco más. Desactivado es lo más rápido, pero la imagen puede rasgarse."));}
   {const char* filters[]={L("Como o jogo pede","As the game asks","Como pide el juego"),L("Desligada","Off","Desactivado"),"2x",L("4x (padrão)","4x (default)","4x (predeterminado)"),"8x","16x"};
    graphics_options::Choice(L("Filtragem de texturas (anisotrópica)","Texture filtering (anisotropic)","Filtrado de texturas (anisotrópico)"),&settings_.texture_filter,filters,6);
    Muted(L("Deixa o chão e a lona nítidos quando vistos de lado. Pesa pouco.","Keeps the floor and canvas sharp when seen at an angle. Costs little.","Mantiene nítidos el suelo y la lona vistos de lado. Cuesta poco."));}
-  if(native){
+  {
    graphics_options::Shadows(settings_,L,Muted);
    graphics_options::Smoothing(settings_,bundle_,L,Muted);
    graphics_options::Generation(settings_,bundle_,L,Muted);
@@ -1151,11 +1130,8 @@ class Launcher final:public rex::ui::ImGuiDialog{
  fs::path diagnostic_path_;
  std::string diagnostic_preview_;
  void ExportDiagnostic(const fs::path& destination){
-  const bool native=settings_.renderer==1;
-  const auto output=native?NativeResolution(settings_.native_internal):SelectedResolution(settings_.output);
-  const int scale=settings_.fsr1?1:output.scale;
-  const std::string internal=native?NativeInternalLabels[std::clamp(settings_.native_internal,0,NativeInternalCount-1)]:
-                                  std::to_string(1280*scale)+" x "+std::to_string(720*scale);
+  const auto output=NativeResolution(settings_.native_internal);
+  const std::string internal=NativeInternalLabels[std::clamp(settings_.native_internal,0,NativeInternalCount-1)];
   std::ostringstream metadata;
   const auto cpu=DetectCpu();
   const auto ram=SDL_GetSystemRAM();
@@ -1168,14 +1144,14 @@ class Launcher final:public rex::ui::ImGuiDialog{
           <<"\ncpu="<<cpu.brand<<"\nram_mib="<<(ram>0?std::to_string(ram):diagnostic::Unavailable)
           <<'\n'<<diagnostic::DescribeVulkan()
           <<"edition="<<(installation_.game.empty()?"unavailable":(original_?"original":"reborn"))
-          <<"\nselected_backend="<<(native?"native":"xenos")<<"\nexecution_mode="<<(*CompatibilityReason(cpu,fs::is_regular_file(OptimizedGameBinary(bundle_,original_)))?"compatibility":"optimized_avx2")
+          <<"\nselected_backend=native\ngame_build="<<(settings_.game_build==1?"standard":"pgo")<<"\nexecution_mode="<<(*CompatibilityReason(cpu,fs::is_regular_file(OptimizedGameBinary(bundle_,original_)))?"compatibility":"optimized_avx2")
           <<"\navx2_usable="<<cpu.avx2_usable()<<"\nselected_internal_resolution="<<internal
           <<"\nselected_output_resolution="<<output.width<<" x "<<output.height
-          <<"\nfullscreen="<<(native?settings_.native_fullscreen:settings_.fullscreen)
-          <<"\nfsr1="<<(native?settings_.native_fsr1:settings_.fsr1)
+          <<"\nfullscreen="<<settings_.native_fullscreen
+          <<"\nfsr1="<<settings_.native_fsr1
           <<"\ntexture_filter="<<settings_.texture_filter
           <<"\nantialiasing="<<settings_.antialiasing<<"\nupscaling="<<settings_.upscaling<<"\nframe_generation="<<settings_.frame_generation<<"\ngeneration_by="<<settings_.generation_by
-          <<"\npresent_mode="<<(native?settings_.native_present_mode:settings_.present_mode)<<'\n';
+          <<"\npresent_mode="<<settings_.native_present_mode<<'\n';
   const auto log_root=installation_.game.empty()?fs::path{}:Storage(installation_.game)/"logs";
   auto entries=diagnostic::Collect(log_root,metadata.str());
   diagnostic_path_=diagnostic::Export(destination,kDisplayVersion,entries);
@@ -1801,8 +1777,8 @@ class Launcher final:public rex::ui::ImGuiDialog{
    if(ok)FilledCheck(draw,ImVec2(origin.x+cx-tw*.5f-16,y+size*.5f),9);
    else Warning(draw,ImVec2(origin.x+cx-tw*.5f-16,y+size*.5f),9);
    draw->AddText(ImVec2(origin.x+cx-tw*.5f,y),IM_COL32(245,245,247,255),headline);
-   const auto output=settings_.renderer==1?NativeResolution(settings_.native_internal):SelectedResolution(settings_.output);
-   std::string line=std::to_string(output.height)+"p  |  "+(settings_.renderer==1?"Vulkan Native":"Vulkan Legacy");
+   const auto output=NativeResolution(settings_.native_internal);
+   std::string line=std::to_string(output.height)+"p  |  "+(settings_.game_build==1?"STANDARD":"PGO");
    if(compiling){char count[160];
     if(precompile_total_)std::snprintf(count,sizeof count,L("Só na primeira vez: %d de %d (%d%%)","First time only: %d of %d (%d%%)","Solo la primera vez: %d de %d (%d%%)"),precompile_done_,precompile_total_,precompile_done_*100/precompile_total_);
     else std::snprintf(count,sizeof count,"%s",L("Só na primeira vez...","First time only...","Solo la primera vez..."));
@@ -1917,20 +1893,19 @@ class Launcher final:public rex::ui::ImGuiDialog{
    if(fps>0)std::snprintf(line,sizeof line,L("Taxa recente registrada: %.1f FPS (pode incluir menus).","Recent logged rate: %.1f FPS (may include menus).","Tasa reciente registrada: %.1f FPS (puede incluir menús)."),fps);
    else std::snprintf(line,sizeof line,"%s",L("Ative os logs para registrar a próxima sessão. Cada sessão usa uma pasta separada.","Enable logs to record the next session. Each session uses a separate folder.","Activa los registros para guardar la próxima sesión. Cada sesión usa una carpeta separada."));
    return std::string(line);});
-   if(precompiling_){precompiling_=false;int created=0,requested=0;
+   if(precompiling_){precompiling_=false;
     // Stamped also when it failed: the game works without it, and the next JOGAR is not held up again.
-    MarkShadersDone(bundle_,installation_.game,precompile_native_);
+    MarkShadersDone(bundle_,installation_.game);
     std::string state;int done=0,total=0;
-    const bool ok=precompile_native_?NativePrecompileProgress(installation_.game,done,total,state)&&state=="done":PrecompileReport(installation_.game,created,requested);
-    if(precompile_native_)created=done;
+    const bool ok=NativePrecompileProgress(installation_.game,done,total,state)&&state=="done";const int created=done;
     if(ok){status_.Set([&]{char line[220];std::snprintf(line,sizeof line,L("Shaders prontos: %d efeitos compilados para a sua placa.","Shaders ready: %d effects compiled for your GPU.","Shaders listos: %d efectos compilados para tu tarjeta."),created);return std::string(line);});status_error_=false;}
     else{status_.Set([&]{return std::string(L("A compilação dos shaders não terminou; o jogo funciona normalmente sem ela.","Compiling the shaders did not finish; the game works normally without it.","La compilación de los shaders no terminó; el juego funciona normalmente sin ella."));});status_error_=true;}
     if(std::getenv("UFC_SHADERS_THEN_EXIT"))std::_Exit(ok?0:4);
     if(play_after_precompile_){play_after_precompile_=false;Guard([&]{StartGame();});running=session_.Running();}
    }else if(session_.ExitCode()==NativeInitializationFailed){
-    status_.Set([&]{return std::string(L("O Vulkan Native não iniciou. Consulte o log ou selecione Vulkan Legacy.",
-              "Vulkan Native could not start. Check the log or select Vulkan Legacy.",
-              "Vulkan Native no pudo iniciar. Consulte el registro o seleccione Vulkan Legacy."));});
+    status_.Set([&]{return std::string(L("O Vulkan Native não iniciou. Atualize o driver da placa de vídeo ou use o modo seguro na aba Gráficos.",
+              "Vulkan Native could not start. Update the graphics driver or use safe mode in the Graphics tab.",
+              "Vulkan Native no pudo iniciar. Actualiza el controlador gráfico o usa el modo seguro en la pestaña Gráficos."));});
     status_error_=true;
    }else{
    // The in-game menu saves the same preferences.

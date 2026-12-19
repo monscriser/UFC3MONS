@@ -105,7 +105,7 @@
   ],
   "exit_codes": {
     "0": "ok",
-    "86": "Vulkan Native could not initialize on this graphics card or driver. Switch Renderer to Vulkan Legacy in Settings and try again."
+    "86": "Vulkan Native could not initialize on this graphics card or driver. Update the graphics driver and try again."
   },
   "config": [
     {
@@ -117,7 +117,8 @@
         }
       ],
       "new": {
-        "Launcher/settings_schema_version": "3"
+        "Launcher/settings_schema_version": "3",
+        "Launcher/renderer": "native"
       },
       "ensure": {
         "Launcher/settings_schema_version": "3"
@@ -148,28 +149,26 @@
   ],
   "settings": [
     {
-      "id": "renderer",
-      "label": "Renderer",
-      "help": "Vulkan Native is recommended. Vulkan Legacy is the compatibility mode.",
+      "id": "game_build",
+      "label": "Game version",
+      "help": "PGO is optimized from recorded real fights, to use less of the processor. STANDARD is the game without that optimization: choose it if PGO stutters or gives fewer FPS on your PC.",
       "group": "Video",
       "choices": [
         {
-          "label": "Vulkan Native - Recommended",
+          "label": "PGO (default)",
           "set": {
-            "Launcher/renderer": "native",
-            "Launcher/native_default": "1"
+            "Launcher/game_build": "0"
           }
         },
         {
-          "label": "Vulkan Legacy - Compatibility",
+          "label": "STANDARD",
           "set": {
-            "Launcher/renderer": "xenos",
-            "Launcher/native_default": "1"
+            "Launcher/game_build": "1"
           }
         }
       ],
       "defaults": {
-        "Launcher/renderer": "native"
+        "Launcher/game_build": "0"
       }
     },
     {
@@ -202,44 +201,6 @@
       "defaults": {
         "Launcher/native_fullscreen": "1",
         "Launcher/exclusive_fullscreen": "0"
-      },
-      "when": {
-        "Launcher/renderer": "native"
-      }
-    },
-    {
-      "id": "display_mode_legacy",
-      "label": "Display mode",
-      "group": "Video",
-      "choices": [
-        {
-          "label": "Window",
-          "set": {
-            "Launcher/fullscreen": "0",
-            "Launcher/exclusive_fullscreen": "0"
-          }
-        },
-        {
-          "label": "Borderless fullscreen",
-          "set": {
-            "Launcher/fullscreen": "1",
-            "Launcher/exclusive_fullscreen": "0"
-          }
-        },
-        {
-          "label": "Fullscreen",
-          "set": {
-            "Launcher/fullscreen": "1",
-            "Launcher/exclusive_fullscreen": "1"
-          }
-        }
-      ],
-      "defaults": {
-        "Launcher/fullscreen": "1",
-        "Launcher/exclusive_fullscreen": "0"
-      },
-      "when": {
-        "Launcher/renderer": "xenos"
       }
     },
     {
@@ -287,9 +248,6 @@
       ],
       "defaults": {
         "Launcher/native_internal": "1"
-      },
-      "when": {
-        "Launcher/renderer": "native"
       }
     },
     {
@@ -343,47 +301,6 @@
       ],
       "defaults": {
         "Launcher/native_aspect_ratio": "1"
-      },
-      "when": {
-        "Launcher/renderer": "native"
-      }
-    },
-    {
-      "id": "output",
-      "label": "Resolution",
-      "help": "Higher looks sharper and works the graphics card harder.",
-      "group": "Video",
-      "choices": [
-        {
-          "label": "720p",
-          "set": {
-            "Launcher/output": "0"
-          }
-        },
-        {
-          "label": "1080p",
-          "set": {
-            "Launcher/output": "1"
-          }
-        },
-        {
-          "label": "1440p",
-          "set": {
-            "Launcher/output": "2"
-          }
-        },
-        {
-          "label": "2160p",
-          "set": {
-            "Launcher/output": "3"
-          }
-        }
-      ],
-      "defaults": {
-        "Launcher/output": "0"
-      },
-      "when": {
-        "Launcher/renderer": "xenos"
       }
     },
     {
@@ -407,35 +324,6 @@
       ],
       "defaults": {
         "Launcher/native_fsr1": "0"
-      },
-      "when": {
-        "Launcher/renderer": "native"
-      }
-    },
-    {
-      "id": "fsr1",
-      "label": "AMD FSR 1 upscaling (lower graphics card use)",
-      "help": "The game draws at 720p and upscales the image to the chosen resolution. Does not work on 16:10 screens, such as the Steam Deck.",
-      "group": "Video",
-      "choices": [
-        {
-          "label": "Off",
-          "set": {
-            "Launcher/fsr1": "0"
-          }
-        },
-        {
-          "label": "On",
-          "set": {
-            "Launcher/fsr1": "1"
-          }
-        }
-      ],
-      "defaults": {
-        "Launcher/fsr1": "0"
-      },
-      "when": {
-        "Launcher/renderer": "xenos"
       }
     },
     {
@@ -488,41 +376,6 @@
       ],
       "defaults": {
         "Launcher/native_present_mode": "0"
-      },
-      "when": {
-        "Launcher/renderer": "native"
-      }
-    },
-    {
-      "id": "present_mode",
-      "label": "VSync",
-      "help": "Mailbox responds quickly without tearing. FIFO is slightly slower. Off is the quickest, but the picture may tear.",
-      "group": "Video",
-      "choices": [
-        {
-          "label": "Mailbox (recommended)",
-          "set": {
-            "Launcher/present_mode": "0"
-          }
-        },
-        {
-          "label": "FIFO",
-          "set": {
-            "Launcher/present_mode": "1"
-          }
-        },
-        {
-          "label": "Off",
-          "set": {
-            "Launcher/present_mode": "2"
-          }
-        }
-      ],
-      "defaults": {
-        "Launcher/present_mode": "0"
-      },
-      "when": {
-        "Launcher/renderer": "xenos"
       }
     },
     {
@@ -599,9 +452,6 @@
       ],
       "defaults": {
         "Launcher/shadows": "0"
-      },
-      "when": {
-        "Launcher/renderer": "native"
       }
     },
     {
@@ -661,9 +511,6 @@
       ],
       "defaults": {
         "Launcher/antialiasing": "2"
-      },
-      "when": {
-        "Launcher/renderer": "native"
       }
     },
     {
@@ -707,7 +554,6 @@
         "Launcher/upscaling": "0"
       },
       "when": {
-        "Launcher/renderer": "native",
         "Launcher/antialiasing": "3"
       }
     },
@@ -752,7 +598,6 @@
         "Launcher/upscaling": "0"
       },
       "when": {
-        "Launcher/renderer": "native",
         "Launcher/antialiasing": "4"
       }
     },
@@ -797,7 +642,6 @@
         "Launcher/upscaling": "0"
       },
       "when": {
-        "Launcher/renderer": "native",
         "Launcher/antialiasing": "5"
       }
     },
@@ -828,9 +672,6 @@
       ],
       "defaults": {
         "Launcher/frame_generation": "0"
-      },
-      "when": {
-        "Launcher/renderer": "native"
       }
     },
     {
@@ -854,9 +695,6 @@
       ],
       "defaults": {
         "Launcher/generation_by": "0"
-      },
-      "when": {
-        "Launcher/renderer": "native"
       }
     },
     {
@@ -915,7 +753,7 @@
     {
       "id": "button_icons",
       "label": "Buttons on screen",
-      "help": "On Automatic, the game shows the buttons of the connected controller or the chosen keys. Applies to Vulkan Native.",
+      "help": "On Automatic, the game shows the buttons of the connected controller or the chosen keys.",
       "group": "Controls",
       "choices": [
         {

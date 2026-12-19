@@ -1,6 +1,6 @@
 # UFC UNDISPUTED 3 - UFC3MONS RECOMP
 
-<!-- UFC3MONS 1.15.1 -->
+<!-- UFC3MONS 1.15.2 -->
 
 [English](README.md) · **Português (Brasil)** · [Español](README.es.md)
 
@@ -12,8 +12,8 @@
 O **UFC3MONS** é um projeto experimental e não oficial que roda o UFC Undisputed 3 nativamente no PC, no Windows e no Linux. Usa
 recompilação estática com o ReXGlue e, desde a 1.13, um renderizador Vulkan nativo (baseado no NativeXRenderer) por padrão.
 
-> **A versão 1.15.1** saiu: corrige uma falha que podia fechar o Reborn no começo da luta, o mouse no menu F1, o HUD e os
-> menus em outras proporções de tela e o R3 (pular música) na Carreira.
+> **A versão 1.15.2** saiu: escolha entre duas versões do jogo no launcher (PGO ou STANDARD), e o calção não aparece mais por
+> cima da camisa depois da luta no Reborn e no Original. O Vulkan Legacy saiu do launcher.
 >
 > **A versão 1.13** é a maior atualização desde o início do projeto: renderizador Vulkan Native, FXAA/SMAA/MSAA, FSR 3.1, DLSS e
 > XeSS, geração de quadros, texturas HD opcionais, carregamento da luta na Carreira 42% mais rápido, launcher novo, backup do save
@@ -62,7 +62,7 @@ Capturas do jogo: 1.13, Vulkan Native, 1280×720, SMAA.</sub></p>
 | --- | --- |
 | Windows | Carreira e Exibição do Reborn jogáveis; Original jogável |
 | Linux | AppImage que se atualiza e mantém o nome do arquivo; FSR 3.1 e geração de quadros; ROG Ally / Steam Deck |
-| Gráficos | Vulkan Native (padrão) ou Legacy; **Proporções Dinâmicas / Ultrawide *(experimental — relate bugs nas Issues)*** (Automático, 16:9, 16:10, 21:9, 32:9, 4:3, 5:4, Personalizada); 540p–2160p; FXAA, SMAA, MSAA; FSR 1/3.1, DLSS, XeSS |
+| Gráficos | Vulkan Native; jogo em versão PGO ou STANDARD; **Proporções Dinâmicas / Ultrawide *(experimental — relate bugs nas Issues)*** (Automático, 16:9, 16:10, 21:9, 32:9, 4:3, 5:4, Personalizada); 540p–2160p; FXAA, SMAA, MSAA; FSR 1/3.1, DLSS, XeSS |
 | Geração de quadros | AMD FSR 3.1 e NVIDIA DLSS, 30→60 e 60→120, desligada por padrão |
 | Texturas HD | Pacote opcional **v5 (2.905 texturas, +89 banners da Carreira)** salvo ao lado do jogo, baixado e atualizado pelo launcher |
 | Shaders | Compilados uma vez na primeira abertura, com barra de progresso (também pelo Modo Jogo da Steam no Linux) |
@@ -136,6 +136,7 @@ Se faltar alguma instrução necessária no processador, o launcher avisa antes 
 1.14 ── estabilidade: crash depois de algumas lutas corrigido · formas do pós-luta do PRIDE corrigidas · contador de FPS desligado por padrão
 1.15 ── ultrawide e outras proporções (experimental) · títulos na Carreira · Pacote HD v5 · modo portátil · atualizador silencioso no Windows
 1.15.1 ── correções: Reborn fechando no começo da luta · mouse no menu F1 · HUD e menus em outras proporções · R3 na Carreira
+1.15.2 ── PGO ou STANDARD no launcher · camisas depois da luta no Reborn e no Original · Vulkan Legacy retirado
 ```
 
 A 1.10, a 1.11 e a 1.12 foram internas e saem juntas como 1.13. As notas detalhadas com as medições, e o histórico desde as
@@ -152,7 +153,7 @@ primeiras builds, estão nas [Releases](https://github.com/monscriser/UFC3MONS/r
   nome e pasta, então os atalhos da Steam continuam funcionando.
 - Teclado configurável; suporte a controle; mouse no analógico direito (ligado por padrão).
 - Exportação de ZIP de diagnóstico. **Gravar registros (logs)** vem desligado.
-- Segurança dos gráficos: depois de uma falha de vídeo, restaure a última configuração que funcionou, troque para o Legacy ou jogue uma vez no modo seguro.
+- Segurança dos gráficos: depois de uma falha de vídeo, restaure a última configuração que funcionou ou jogue uma vez no modo seguro.
 - No Windows, a atualização é conferida (SHA-256) e volta sozinha à versão anterior se algo falhar.
 
 <p align="center">
@@ -161,7 +162,7 @@ primeiras builds, estão nas [Releases](https://github.com/monscriser/UFC3MONS/r
 </p>
 
 ### Gráficos, tempo e desempenho
-- Renderizador **Vulkan Native** por padrão; o renderizador anterior (**Legacy**) continua no launcher.
+- Renderizador **Vulkan Native**. O renderizador anterior (Legacy) saiu do launcher na 1.15.2.
 - Resolução interna 540p, 720p, 900p, 1080p, 1440p ou 2160p, ajustada à parte da saída e do upscaler.
 - Antisserrilhamento: FXAA, SMAA (ligado por padrão), MSAA 2x/4x. Upscalers: FSR 1, FSR 3.1, DLSS, XeSS. Mapas de sombra 2x/4x.
 - Geração de quadros (FSR 3.1, DLSS), desligada por padrão; o contador de FPS (**F6**) separa quadros reais e gerados.
@@ -244,7 +245,7 @@ Uma compilação limpa ainda exige um SDK compatível, o código gerado a partir
 | `app/variants/` | Arquivos de integração por plataforma e edição |
 | `app/fixes/` | Correções de entrada/apresentação e amostradores de diagnóstico opcionais |
 | `sdk-modified/` | Mudanças na GPU/runtime e cabeçalhos de apoio |
-| `renderer/nxr-ufc3/` | Renderizador Vulkan Native (NativeXRenderer, MIT) como saiu na 1.15.1; mudanças em `docs/decisions.md` |
+| `renderer/nxr-ufc3/` | Renderizador Vulkan Native (NativeXRenderer, MIT) como saiu na 1.15.2; mudanças em `docs/decisions.md` |
 | `scripts/` | Scripts de patch, compilação, empacotamento e medição (caminhos locais) |
 | `docs/` | Estado do desenvolvimento, dependências, notas de versão, capturas e gráficos |
 | `LICENSES/` | Licenças de terceiros incluídas |
@@ -262,8 +263,8 @@ Uma compilação limpa ainda exige um SDK compatível, o código gerado a partir
 
 ## Relatar problemas e contribuir
 
-Abra uma [issue](https://github.com/monscriser/UFC3MONS/issues) com a versão (por exemplo 1.15.1), a edição Original/Reborn, o
-renderizador (Native ou Legacy), o sistema, CPU, GPU, driver, cena, modo de jogo, os passos para reproduzir e as opções de tela. A
+Abra uma [issue](https://github.com/monscriser/UFC3MONS/issues) com a versão (por exemplo 1.15.2), a edição Original/Reborn, a
+versão do jogo (PGO ou STANDARD), o sistema, CPU, GPU, driver, cena, modo de jogo, os passos para reproduzir e as opções de tela. A
 aba **Diagnóstico** exporta um ZIP com os registros; ligue **Gravar registros (logs)** antes, jogue e depois exporte. Capturas de
 tela ajudam, desde que sem informações pessoais.
 

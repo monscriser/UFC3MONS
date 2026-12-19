@@ -184,7 +184,7 @@ QUIT_PATCHES = (
 )
 REPO_QUIT_SOURCE = Path(__file__).resolve().parents[2] / "app/common/ufc_quit_panel.cpp"
 # Ally fixes: these units come from the repository app/common (not from the P14 tree).
-REPO_UNITS = {u: Path(__file__).resolve().parents[2] / f"app/common/{u}.cpp" for u in ("ufc_caf_fast_build", "ufc_quit_panel", "ufc_shm_unlink", "ufc_cutscene_60", "ufc_caf_thumb", "ufc_pgo_dump", "ufc_model_guard", "ufc_native_hooks", "ufc_rex_first_boot_save", "ufc_reborn_caf_page", "ufc_cpu_sampler", "ufc_select_confirm_diag", "ufc_reborn_select_gate", "ufc_reborn_plate", "ufc_reborn_footer_width", "ufc_wait_diag", "ufc_havok_lookup", "ufc_table_bake", "ufc_ticker_speed", "ufc_ui_flipbook", "ufc_menu_guard", "ufc_offline_achievements", "ufc_strength_diag", "ufc_reborn_shirt_fit")}
+REPO_UNITS = {u: Path(__file__).resolve().parents[2] / f"app/common/{u}.cpp" for u in ("ufc_caf_fast_build", "ufc_quit_panel", "ufc_shm_unlink", "ufc_cutscene_60", "ufc_caf_thumb", "ufc_pgo_dump", "ufc_model_guard", "ufc_native_hooks", "ufc_rex_first_boot_save", "ufc_reborn_caf_page", "ufc_cpu_sampler", "ufc_select_confirm_diag", "ufc_reborn_select_gate", "ufc_reborn_plate", "ufc_reborn_footer_width", "ufc_wait_diag", "ufc_havok_lookup", "ufc_table_bake", "ufc_ticker_speed", "ufc_ui_flipbook", "ufc_menu_guard", "ufc_offline_achievements", "ufc_strength_diag", "ufc_shirt_fit")}
 
 # BETA 1.8 PGO: extra flags for every compile (UFC_EXTRA_CXXFLAGS) and link (UFC_EXTRA_LDFLAGS) this script runs.
 EXTRA_CXX = shlex.split(os.environ.get("UFC_EXTRA_CXXFLAGS", "")) if "shlex" in globals() else []
@@ -419,7 +419,7 @@ def build(name, control):
         # P14.4: Cheats tab hook (automatic training reward); P14.5: native memcpy/memset.
         # Both compiled with the main recipe and added to the link.
         # ufc_native_crt (native memcpy/memset) was measured on 28/10: no CPU/FPS gain -> left out.
-        units = ("ufc_training_rewards", "ufc_crash_report", "ufc_adaptive_rate", "ufc_mods_mount", "ufc_caf_fast_build", "ufc_cutscene_60", "ufc_rex_caf_preview_hold", "ufc_rex_announcer_lines", "ufc_rex_first_boot_save", "ufc_rex_position_guard", "ufc_rex_steady_skin_light", "ufc_quit_panel", "ufc_shm_unlink", "ufc_native_hooks", "ufc_cpu_sampler", "ufc_havok_lookup", "ufc_table_bake", "ufc_ticker_speed", "ufc_ui_flipbook", "ufc_menu_guard", "ufc_offline_achievements") + (("ufc_model_guard", "ufc_reborn_caf_page", "ufc_caf_thumb", "ufc_reborn_select_gate", "ufc_reborn_plate", "ufc_reborn_footer_width", "ufc_reborn_caf_card", "ufc_reborn_shirt_fit") if "reborn" in name else ()) + (("ufc_select_preview_diag",) if os.environ.get("UFC_SELECT_PREVIEW_DIAG") == "1" else ("ufc_select_confirm_diag",)) + (("ufc_measure_faults",) if MEASURE else ()) + (("ufc_strength_diag",) if os.environ.get("UFC_STRENGTH_DIAG") == "1" else ()) + (("ufc_pgo_dump",) if os.environ.get("UFC_PGO_GEN") == "1" else ())
+        units = ("ufc_training_rewards", "ufc_crash_report", "ufc_adaptive_rate", "ufc_mods_mount", "ufc_caf_fast_build", "ufc_cutscene_60", "ufc_rex_caf_preview_hold", "ufc_rex_announcer_lines", "ufc_rex_first_boot_save", "ufc_rex_position_guard", "ufc_rex_steady_skin_light", "ufc_quit_panel", "ufc_shm_unlink", "ufc_native_hooks", "ufc_cpu_sampler", "ufc_havok_lookup", "ufc_table_bake", "ufc_ticker_speed", "ufc_ui_flipbook", "ufc_menu_guard", "ufc_offline_achievements", "ufc_shirt_fit") + (("ufc_model_guard", "ufc_reborn_caf_page", "ufc_caf_thumb", "ufc_reborn_select_gate", "ufc_reborn_plate", "ufc_reborn_footer_width", "ufc_reborn_caf_card") if "reborn" in name else ()) + (("ufc_select_preview_diag",) if os.environ.get("UFC_SELECT_PREVIEW_DIAG") == "1" else ("ufc_select_confirm_diag",)) + (("ufc_measure_faults",) if MEASURE else ()) + (("ufc_strength_diag",) if os.environ.get("UFC_STRENGTH_DIAG") == "1" else ()) + (("ufc_pgo_dump",) if os.environ.get("UFC_PGO_GEN") == "1" else ())
         if MEASURE and name.startswith("linux"): link.insert(link.index("-o"), "-Wl,--export-dynamic-symbol=mprotect")
         # 1.11 diagnostic: guest kernel waits on the game's frame thread (UFC_WAIT_DIAG_UNIT=1; not in candidates).
         if os.environ.get("UFC_WAIT_DIAG_UNIT") == "1":
@@ -433,6 +433,8 @@ def build(name, control):
             tr[tr.index("-o") + 1] = f"{out}/{unit}{v['ext']}"
             if unit == "ufc_native_hooks":  # 1.10: Profile definition shared with rexgpu-native (header only)
                 tr.insert(next(i for i, a in enumerate(tr) if a.startswith("-I")), "-I/mnt/e/UFC3-RexGlue-Lab/sources/nxr-ufc3/include")
+            if unit == "ufc_shirt_fit" and "reborn" in name:  # 1.15.2: each game has its own list of shirts
+                tr.insert(1, "-DUFC_SHIRT_FIT_REBORN=1")
             print(f"[{name}] compile {unit}"); run(tr, v["cwd"], f"{out}/{unit}.log")
             link.insert(link.index("-o"), f"{out}/{unit}{v['ext']}")
         # Reborn: ufc_language (NtCreateFile wrapper) from the P14 sources, for the career

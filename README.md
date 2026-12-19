@@ -1,6 +1,6 @@
 # UFC UNDISPUTED 3 - UFC3MONS RECOMP
 
-<!-- UFC3MONS 1.15.1 -->
+<!-- UFC3MONS 1.15.2 -->
 
 **English** · [Português (Brasil)](README.pt-BR.md) · [Español](README.es.md)
 
@@ -12,8 +12,8 @@
 **UFC3MONS** is an experimental, unofficial native PC project for UFC Undisputed 3 on Windows and Linux. It uses static
 recompilation with ReXGlue and, since 1.13, a native Vulkan renderer (based on NativeXRenderer) by default.
 
-> **Version 1.15.1** is out: it fixes a fault that could close Reborn at the start of a fight, the mouse in the F1 menu, the
-> HUD and menus in other aspect ratios and R3 (skip music) in Career.
+> **Version 1.15.2** is out: choose between two builds of the game in the launcher (PGO or STANDARD), and the shorts no longer
+> show through the shirt after the fight in Reborn and Original. Vulkan Legacy left the launcher.
 >
 > **Version 1.13** is the biggest update since the project started: Vulkan Native renderer, FXAA/SMAA/MSAA, FSR 3.1, DLSS and
 > XeSS, Frame Generation, optional HD textures, Career fight loading 42 % faster, a new launcher, save backups and updates inside
@@ -62,7 +62,7 @@ Game screenshots: 1.13, Vulkan Native, 1280×720, SMAA.</sub></p>
 | --- | --- |
 | Windows | Reborn Career and Exhibition playable; Original playable |
 | Linux | AppImage that updates itself and keeps its file name; FSR 3.1 and Frame Generation; ROG Ally / Steam Deck |
-| Graphics | Vulkan Native (default) or Legacy; **Dynamic Aspect Ratios / Ultrawide *(experimental — report bugs in Issues)*** (Auto, 16:9, 16:10, 21:9, 32:9, 4:3, 5:4, Custom); 540p–2160p; FXAA, SMAA, MSAA; FSR 1/3.1, DLSS, XeSS |
+| Graphics | Vulkan Native; PGO or STANDARD build of the game; **Dynamic Aspect Ratios / Ultrawide *(experimental — report bugs in Issues)*** (Auto, 16:9, 16:10, 21:9, 32:9, 4:3, 5:4, Custom); 540p–2160p; FXAA, SMAA, MSAA; FSR 1/3.1, DLSS, XeSS |
 | Frame Generation | AMD FSR 3.1 and NVIDIA DLSS, 30→60 and 60→120, off by default |
 | HD textures | Optional **v5 pack (2,905 textures, +89 remastered Career textures)** stored next to the game, downloaded and updated inside the launcher |
 | Shaders | Compiled once on the first start, with a progress bar (also from Steam Game Mode on Linux) |
@@ -136,6 +136,7 @@ If the processor lacks a required instruction set, the launcher says so before t
 1.14 ── stability: crash after a few fights fixed · PRIDE post-fight shapes fixed · FPS counter off by default
 1.15 ── ultrawide and other aspect ratios (experimental) · Career titles · HD Pack v5 · portable mode · silent Windows updater
 1.15.1 ── fixes: Reborn closing at the start of a fight · mouse in the F1 menu · HUD and menus in other aspect ratios · R3 in Career
+1.15.2 ── PGO or STANDARD in the launcher · shirts after the fight in Reborn and Original · Vulkan Legacy removed
 ```
 
 1.10, 1.11 and 1.12 were internal and are published together as 1.13. Detailed changelogs with measurements, and the history
@@ -152,7 +153,7 @@ back to the first builds, are in the [Releases](https://github.com/monscriser/UF
   same name and folder, so Steam shortcuts keep working.
 - Remappable keyboard; controller support; mouse on the right stick (on by default).
 - Diagnostic ZIP export. **Write logs** is off by default.
-- Graphics safety: after a video failure, restore the last working settings, switch to Legacy or play once in safe mode.
+- Graphics safety: after a video failure, restore the last working settings, or play once in safe mode.
 - Windows updates are checked (SHA-256) and roll back on their own if anything fails.
 
 <p align="center">
@@ -161,7 +162,7 @@ back to the first builds, are in the [Releases](https://github.com/monscriser/UF
 </p>
 
 ### Graphics, Timing and Performance
-- **Vulkan Native** renderer by default; the previous renderer (**Legacy**) stays available in the launcher.
+- **Vulkan Native** renderer. The previous renderer (Legacy) was removed from the launcher in 1.15.2.
 - Internal resolution 540p, 720p, 900p, 1080p, 1440p or 2160p, set separately from the output and the upscaler.
 - Anti-aliasing: FXAA, SMAA (on by default), MSAA 2x/4x. Upscalers: FSR 1, FSR 3.1, DLSS, XeSS. Shadow maps 2x/4x.
 - Frame Generation (FSR 3.1, DLSS), off by default; the FPS counter (**F6**) tells real frames from generated ones.
@@ -244,7 +245,7 @@ A clean build still requires a compatible SDK, code generated from your own game
 | `app/variants/` | Platform- and edition-specific integration files |
 | `app/fixes/` | Input/presentation fixes and optional diagnostic samplers |
 | `sdk-modified/` | GPU/runtime modifications and support headers |
-| `renderer/nxr-ufc3/` | Vulkan Native renderer (NativeXRenderer, MIT) as shipped in 1.15.1; changes in `docs/decisions.md` |
+| `renderer/nxr-ufc3/` | Vulkan Native renderer (NativeXRenderer, MIT) as shipped in 1.15.2; changes in `docs/decisions.md` |
 | `scripts/` | Patch, build, packaging and measurement scripts (local paths) |
 | `docs/` | Development state, dependencies, release notes, screenshots and charts |
 | `LICENSES/` | Included third-party licenses |
@@ -262,8 +263,8 @@ A clean build still requires a compatible SDK, code generated from your own game
 
 ## Reporting Issues and Contributing
 
-Open an [issue](https://github.com/monscriser/UFC3MONS/issues) and include the version (for example 1.15.1), Original/Reborn
-edition, renderer (Native or Legacy), operating system, CPU, GPU, driver, scene, game mode, reproduction steps and display
+Open an [issue](https://github.com/monscriser/UFC3MONS/issues) and include the version (for example 1.15.2), Original/Reborn
+edition, build (PGO or STANDARD), operating system, CPU, GPU, driver, scene, game mode, reproduction steps and display
 settings. The **Diagnostics** tab exports a ZIP with the logs; turn on **Write logs** first, play, then export it. Screenshots are
 useful when private information is removed.
 

@@ -1,6 +1,5 @@
 #include "ufc_session.h"
 #include "ufc_iso.h"
-#include "ufc_shader_seed.h"
 #include <cstdio>
 #include <iomanip>
 #include <iostream>
@@ -39,24 +38,17 @@ void EmitWrongInput(const std::string& id, const std::string& reason) {
  WriteStdoutLine("wrong-input " + id + " " + reason);
 }
 // The shaders' first compilation (--play): a small window with the progress, so the player does not think the game
-// failed to start. Native: D129's progress file; Legacy: the pipelines the game logged against the stored total.
+// failed to start. The renderer writes the progress file (D129).
 struct ShaderProgressInfo {
  int done = 0;
  int total = 0;
  std::string title;
  std::string detail;
 };
-ShaderProgressInfo ShaderProgress(const ufc::fs::path& game,bool native,int language){
+ShaderProgressInfo ShaderProgress(const ufc::fs::path& game,int language){
  ShaderProgressInfo info;
  std::string state;
- if(native)ufc::NativePrecompileProgress(game,info.done,info.total,state);
- else{
-  std::error_code e;const auto size=ufc::fs::file_size(ufc::ShaderStorageDir(game)/(std::string(ufc::kShaderTitle)+".fbo.vk.xpso"),e);
-  info.total=!e&&size>12?int((size-12)/ufc::kPipelineRecord):0;
-  const auto log=ufc::ReadText(ufc::PrecompileLog(game));
-  for(size_t at=log.find("Creating graphics pipeline state");at!=std::string::npos;at=log.find("Creating graphics pipeline state",at+1))++info.done;
-  info.done=std::min(info.done,info.total);
- }
+ ufc::NativePrecompileProgress(game,info.done,info.total,state);
  const int lang=std::clamp(language,0,2);
  static const char* head[]={"Compilando os shaders para a sua placa (só na primeira vez)","Compiling the shaders for your GPU (first time only)","Compilando los shaders para tu tarjeta (solo la primera vez)"};
  static const char* of[]={"de","of","de"};
@@ -155,8 +147,7 @@ LRESULT CALLBACK ShaderWindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 }
 #endif
 void CompileShadersFirst(ufc::Session& session,const ufc::fs::path& bundle,const ufc::Installation& installation,ufc::Settings& settings){
- const bool native=settings.renderer==1;
- if(!ufc::ShadersPending(bundle,installation.game,native))return;
+ if(!ufc::ShadersPending(bundle,installation.game))return;
 #ifndef _WIN32
  // Linux --play (Steam Game Mode shows one window and no terminal): compact progress-only window with the game theme,
  // then closes (UFC_SHADERS_THEN_EXIT). If it could not, the hidden run below still does it.
@@ -170,11 +161,10 @@ void CompileShadersFirst(ufc::Session& session,const ufc::fs::path& bundle,const
    _exit(127);
   }
   if(child>0){int status=0;while(waitpid(child,&status,0)<0&&errno==EINTR){}}
-  if(!ufc::ShadersPending(bundle,installation.game,native))return;
+  if(!ufc::ShadersPending(bundle,installation.game))return;
  }
 #endif
  try{
-  if(!native)ufc::MergeShaderSeed(bundle,installation.game);
   session.Start(bundle,installation,settings,true);
 #ifdef _WIN32
   WNDCLASSEXW wc{};
@@ -191,7 +181,7 @@ void CompileShadersFirst(ufc::Session& session,const ufc::fs::path& bundle,const
                                 width, height, nullptr, nullptr, wc.hInstance, nullptr);
   if (window) SetWindowLongPtrW(window, GWLP_USERDATA, LONG_PTR(&state));
   while(session.Running()){
-   const auto info = ShaderProgress(installation.game, native, settings.ui_language);
+   const auto info = ShaderProgress(installation.game, settings.ui_language);
    state.subtitle = ufc::Wide(info.title);
    state.detail = ufc::Wide(info.detail);
    state.done = info.done;
@@ -205,11 +195,11 @@ void CompileShadersFirst(ufc::Session& session,const ufc::fs::path& bundle,const
   UnregisterClassW(wc.lpszClassName, wc.hInstance);
 #else
   std::string last;
-  while(session.Running()){const auto info=ShaderProgress(installation.game,native,settings.ui_language);const auto text=info.title+": "+info.detail;if(text!=last){std::cout<<text<<std::endl;last=text;}std::this_thread::sleep_for(std::chrono::milliseconds(250));}
+  while(session.Running()){const auto info=ShaderProgress(installation.game,settings.ui_language);const auto text=info.title+": "+info.detail;if(text!=last){std::cout<<text<<std::endl;last=text;}std::this_thread::sleep_for(std::chrono::milliseconds(250));}
 #endif
   session.Wait();
  }catch(const std::exception&){}
- ufc::MarkShadersDone(bundle,installation.game,native);
+ ufc::MarkShadersDone(bundle,installation.game);
 }
 void RunAutoMigration(const ufc::fs::path& bundle,const ufc::Installation& installation,const ufc::Settings& settings,bool headless=false){
  if(!ufc::Ready(installation))return;
@@ -297,26 +287,23 @@ int RunPrepare(const ufc::fs::path& bundle, const ufc::fs::path& explicit_game) 
  ufc::Settings settings;
  settings.Load(installation.game);
  RunAutoMigration(bundle, installation, settings, true);
- const bool native = settings.renderer == 1;
 
  // Idempotency check: skip shader precompilation if already prepared for this copy, renderer and bundle.
  const auto marker_path = ufc::RegistryDirectory() / "config" / "prepared.ok";
  const std::string stamp =
      "edition=" + std::string(installation.iso.empty() ? "folder" : "iso") + "\n" +
      "source=" + ufc::U8(ufc::fs::weakly_canonical(explicit_game, ec)) + "\n" +
-     "renderer=" + std::string(native ? "native" : "xenos") + "\n" +
+     "renderer=native\n"
      "shaders_pending=0\n";
- const bool shaders_pending = ufc::ShadersPending(bundle, installation.game, native);
+ const bool shaders_pending = ufc::ShadersPending(bundle, installation.game);
  if (!shaders_pending && ufc::fs::is_regular_file(marker_path, ec) && ufc::ReadText(marker_path) == stamp) {
   EmitProgress(1.0, "Already prepared");
   return 0;
  }
 
  if (shaders_pending) {
-  EmitProgress(0.20, native ? "Precompiling Vulkan Native shaders (first time only)..."
-                            : "Precompiling Vulkan Legacy shaders (first time only)...");
+  EmitProgress(0.20, "Precompiling Vulkan Native shaders (first time only)...");
   try {
-   if (!native) ufc::MergeShaderSeed(bundle, installation.game);
    ufc::Session session;
 #ifndef _WIN32
    ufc::InstallSignalForwarding();
@@ -325,7 +312,7 @@ int RunPrepare(const ufc::fs::path& bundle, const ufc::fs::path& explicit_game) 
    int last_done = -1;
    int last_total = -1;
    while (session.Running()) {
-    const auto info = ShaderProgress(installation.game, native, 1);
+    const auto info = ShaderProgress(installation.game, 1);
     if (info.done != last_done || info.total != last_total) {
      last_done = info.done;
      last_total = info.total;
@@ -346,14 +333,14 @@ int RunPrepare(const ufc::fs::path& bundle, const ufc::fs::path& explicit_game) 
    session.Wait();
    const int code = session.ExitCode();
    if (code != 0) {
-    if (native && code == ufc::NativeInitializationFailed) {
-     WriteStdoutLine("Vulkan Native could not initialize on this GPU/driver during shader precompilation. Switch Renderer to Vulkan Legacy in Settings and retry.");
+    if (code == ufc::NativeInitializationFailed) {
+     WriteStdoutLine("Vulkan Native could not initialize on this GPU/driver during shader precompilation. Update the graphics driver and retry.");
      return code;
     }
     WriteStdoutLine("Shader precompilation finished with exit code " + std::to_string(code) + ".");
     return code;
    }
-   ufc::MarkShadersDone(bundle, installation.game, native);
+   ufc::MarkShadersDone(bundle, installation.game);
   } catch (const std::exception& e) {
    WriteStdoutLine(std::string("Failed while preparing shaders: ") + e.what());
    return 4;

@@ -168,6 +168,37 @@ inline fs::path GameExecutable(const fs::path& bundle,bool original,const CpuInf
  const auto optimized=OptimizedGameBinary(bundle,original);
  return *CompatibilityReason(cpu,fs::is_regular_file(optimized))?GameBinary(bundle,original):optimized;
 }
+// 1.15.2: the same game built without the recorded-play optimization (PGO), for the launcher's PGO / STANDARD choice.
+// On Windows the package carries it in data/ui: the updaters of 1.15 and 1.15.1 refuse a release with a program they do
+// not know directly in data/. It runs from data/, next to the libraries, as a link (or a copy) renewed after an update.
+inline fs::path StandardGameBinary(const fs::path& bundle,bool original=false){
+#ifdef _WIN32
+ return bundle/"ui"/(original?"ufc3-original-v48-standard.exe":"ufc3-launcher-l1-standard.exe");
+#else
+ return bundle/(original?"ufc3-original-v48-standard":"ufc3-launcher-l1-standard");
+#endif
+}
+// The executable for the player's choice; the PGO one when the STANDARD one is not there.
+inline fs::path SelectedGameBinary(const fs::path& bundle,bool original,int build,const CpuInfo& cpu){
+ const auto packaged=StandardGameBinary(bundle,original);std::error_code e;
+ if(build!=1||!fs::is_regular_file(packaged,e))return GameExecutable(bundle,original,cpu);
+#ifdef _WIN32
+ const auto ready=bundle/packaged.filename();
+ if(fs::equivalent(packaged,ready,e))return ready;
+ const auto same=[&]{std::error_code a,b,c,d;
+  return fs::file_size(ready,a)==fs::file_size(packaged,b)&&fs::last_write_time(ready,c)==fs::last_write_time(packaged,d)&&!a&&!b&&!c&&!d;};
+ if(same())return ready;
+ fs::remove(ready,e);
+ fs::create_hard_link(packaged,ready,e);
+ if(!e)return ready;
+ fs::copy_file(packaged,ready,fs::copy_options::overwrite_existing,e);
+ if(e)throw std::runtime_error("Não foi possível preparar a versão STANDARD na pasta data. Feche o jogo, confira o espaço em disco e tente de novo, ou escolha PGO na aba Gráficos.\n\nThe STANDARD version could not be prepared in the data folder. Close the game, check the disk space and try again, or choose PGO in the Graphics tab.");
+ fs::last_write_time(ready,fs::last_write_time(packaged),e);
+ return ready;
+#else
+ return packaged;
+#endif
+}
 inline void OpenFolder(const fs::path& path){fs::create_directories(path);
 #ifdef _WIN32
  ShellExecuteW(nullptr,L"open",path.c_str(),nullptr,nullptr,SW_SHOWNORMAL);
@@ -196,42 +227,39 @@ inline double MeasuredFps(const fs::path& directory){
 inline void RecordDiagnosticResult(const fs::path& directory, const GraphicsLaunch& graphics, int code, bool cancelled=false) {
  if(directory.empty() || graphics.marker.empty())return;
  try {
-  const auto backend=graphics.native?"native":"xenos";
+  const std::string backend="native";
   const bool ready=Trim(ReadText(graphics.marker))==backend;
   const auto output=SelectedResolution(graphics.requested.output);
-  const auto scale=graphics.requested.fsr1?1:output.scale;
-  const std::string internal=graphics.native?
-    NativeInternalLabels[std::clamp(graphics.requested.native_internal,0,NativeInternalCount-1)]:
-    std::to_string(1280*scale)+" x "+std::to_string(720*scale);
+  const std::string internal=NativeInternalLabels[std::clamp(graphics.requested.native_internal,0,NativeInternalCount-1)];
   std::ostringstream data;
-  data<<"failed="<<(!cancelled&&(code!=0||(graphics.native&&!ready)))<<"\nexit_code="<<code
+  data<<"failed="<<(!cancelled&&(code!=0||!ready))<<"\nexit_code="<<code
       <<"\neffective_backend="<<(ready?backend:"unavailable")<<'\n';
   if(ready)data<<"internal_resolution="<<internal<<"\noutput_resolution="<<output.width<<" x "<<output.height<<'\n';
   AtomicText(directory/"diagnostic-result.ini",data.str());
  }catch(...){}
 }
 
-// The shaders are compiled once, on the first game after an install or an update (Legacy and Native alike): the
+// The shaders are compiled once, on the first game after an install or an update: the
 // launcher runs the game hidden with --ufc_precompile_only first, then the game. This stamp says for which build and
 // renderer it was done (a failed run is stamped too: the game works without it, and is not held up every time).
 inline fs::path NativePrecompileProgressFile(const fs::path& game){return Storage(game)/"cache"/"precompile-native.progress";}
-inline fs::path ShaderStampFile(const fs::path& game,bool native){return Storage(game)/"cache"/(native?"shaders-ready-native.txt":"shaders-ready-legacy.txt");}
-inline std::string ShaderStampText(const fs::path& bundle,bool native){
+inline fs::path ShaderStampFile(const fs::path& game){return Storage(game)/"cache"/"shaders-ready-native.txt";}
+inline std::string ShaderStampText(const fs::path& bundle){
  std::string text=std::string(BuildId)+'\n';std::error_code e;
 #ifdef _WIN32
- const char* plugin=native?"rexgpu-native.dll":"rexgpu-xenos.dll";const char* runtime="librexruntime.dll";
+ const char* plugin="rexgpu-native.dll";const char* runtime="librexruntime.dll";
 #else
- const char* plugin=native?"librexgpu-native.so":"librexgpu-xenos.so";const char* runtime="librexruntime.so";
+ const char* plugin="librexgpu-native.so";const char* runtime="librexruntime.so";
 #endif
  for(const auto& file:{bundle/plugin,bundle/runtime}){const auto size=fs::file_size(file,e);if(!e)text+=U8(file.filename())+' '+std::to_string(size)+'\n';}
  return text;
 }
-inline bool ShadersPending(const fs::path& bundle,const fs::path& game,bool native){
- std::error_code e;if(!fs::is_regular_file(ShaderStampFile(game,native),e))return true;
- return ReadText(ShaderStampFile(game,native))!=ShaderStampText(bundle,native);
+inline bool ShadersPending(const fs::path& bundle,const fs::path& game){
+ std::error_code e;if(!fs::is_regular_file(ShaderStampFile(game),e))return true;
+ return ReadText(ShaderStampFile(game))!=ShaderStampText(bundle);
 }
-inline void MarkShadersDone(const fs::path& bundle,const fs::path& game,bool native){
- try{std::error_code e;fs::create_directories(ShaderStampFile(game,native).parent_path(),e);AtomicText(ShaderStampFile(game,native),ShaderStampText(bundle,native));}catch(...){}
+inline void MarkShadersDone(const fs::path& bundle,const fs::path& game){
+ try{std::error_code e;fs::create_directories(ShaderStampFile(game).parent_path(),e);AtomicText(ShaderStampFile(game),ShaderStampText(bundle));}catch(...){}
 }
 // Native's progress file: "<state> <done> <total>" (compiling, saving, done, failed).
 inline bool NativePrecompileProgress(const fs::path& game,int& done,int& total,std::string& state){
@@ -266,13 +294,12 @@ class Session{
   const bool memory_watch_blocks=qa_bool("UFC_QA_MEMORY_WATCH_BLOCKS",true);
   const bool gym_layout_fix=qa_bool("UFC_QA_GYM_LAYOUT_FIX",true);
   const bool forced_logs=std::getenv("UFC_FORCE_SESSION_LOGS")&&std::string_view(std::getenv("UFC_FORCE_SESSION_LOGS"))=="1";
-  const bool native=settings.renderer==1;
-  const bool write_logs=settings.write_logs||forced_logs||native;const bool performance_diag=write_logs&&qa_bool("UFC_QA_MEASURE",false)/*Ally 18/11/2026: logs alone no longer start the 2 s telemetry, per-frame wait log and /proc dumps (20 MB of log per 5 min in a Career fight); UFC_QA_MEASURE=1 turns them on*/;const bool gpu_timing_diag=performance_diag&&qa_bool("UFC_QA_GPU_TIMING",false);diagnostics_=write_logs&&qa_bool("UFC_QA_DIAGNOSTICS",false);auto root=Storage(installation.game);auto exe=GameBinary(bundle,original);if(!fs::is_regular_file(exe))throw std::runtime_error("O executável nativo não acompanha este launcher. Extraia o pacote completo.");exe=GameExecutable(bundle,original,DetectCpu());
+  const bool write_logs=true;/* the native renderer always logs */const bool performance_diag=write_logs&&qa_bool("UFC_QA_MEASURE",false)/*Ally 18/11/2026: logs alone no longer start the 2 s telemetry, per-frame wait log and /proc dumps (20 MB of log per 5 min in a Career fight); UFC_QA_MEASURE=1 turns them on*/;const bool gpu_timing_diag=performance_diag&&qa_bool("UFC_QA_GPU_TIMING",false);diagnostics_=write_logs&&qa_bool("UFC_QA_DIAGNOSTICS",false);auto root=Storage(installation.game);auto exe=GameBinary(bundle,original);if(!fs::is_regular_file(exe))throw std::runtime_error("O executável nativo não acompanha este launcher. Extraia o pacote completo.");exe=SelectedGameBinary(bundle,original,settings.game_build,DetectCpu());
 #ifdef _WIN32
   // Item 13: check the runtime files before starting, so a missing DLL is reported here and not as a silent crash.
   for(auto name:{"librexruntime.dll","rexgpu-xenos.dll","libc++.dll","libunwind.dll"})if(!fs::is_regular_file(bundle/name))throw std::runtime_error(std::string("Arquivo ausente na pasta data: ")+name+". Extraia o pacote completo.");
 #endif
-  if(native){
+  {
 #ifdef _WIN32
    constexpr auto plugin="rexgpu-native.dll";
 #else
@@ -280,7 +307,7 @@ class Session{
 #endif
    if(!fs::is_regular_file(bundle/plugin)){
     GraphicsRecovery::RecordFailure(GraphicsRecovery::File(installation.game,true));
-    throw std::runtime_error(std::string("Vulkan Native indisponível: ")+plugin+" ausente. Selecione Vulkan Legacy.");
+    throw std::runtime_error(std::string("Vulkan Native indisponível: ")+plugin+" ausente. Extraia o pacote completo de novo.");
    }
   }
 #ifdef _WIN32
@@ -291,11 +318,11 @@ class Session{
   const char* platform="linux";
 #endif
   const auto session_id=NewLogSessionId();
-  GraphicsLaunch graphics{GraphicsRecovery::File(installation.game,native),{},native,
-                          {0,true,native?settings.native_fullscreen:settings.fullscreen,
-                           native?settings.native_fsr1:settings.fsr1,
+  GraphicsLaunch graphics{GraphicsRecovery::File(installation.game,true),{},
+                          {0,true,settings.native_fullscreen,
+                           settings.native_fsr1,
                            settings.output,settings.native_internal,
-                           native?settings.native_present_mode:settings.present_mode}};
+                           settings.native_present_mode}};
   if(!precompile){
    graphics.marker=root/"config"/("graphics-"+session_id+".ready");
    if(safe_video)graphics.recovery.clear();
@@ -307,7 +334,7 @@ class Session{
   const std::string null_device="/dev/null";
 #endif
 
-  std::vector<std::string> args={U8(exe),native?"--gpu_plugin=native":"--gpu_plugin=xenos","--ufc_configurator=false","--game_data_root="+U8(installation.game),"--log_file="+(write_logs?U8(directory_/"ufc3.log"):null_device),write_logs?"--log_level=info":"--log_level=off","--readback_resolve=full","--ufc_cp_fast_registers=false",graphics.requested.fullscreen?"--fullscreen=true":"--fullscreen=false",settings.fps?"--ufc_show_fps=true":"--ufc_show_fps=false","--vsync=true",settings.keyboard?"--mnk_mode=true":"--mnk_mode=false",settings.mouse?"--mnk_mouse=true":"--mnk_mouse=false","--mnk_sensitivity="+std::to_string(settings.sensitivity)};
+  std::vector<std::string> args={U8(exe),"--gpu_plugin=native","--ufc_configurator=false","--game_data_root="+U8(installation.game),"--log_file="+(write_logs?U8(directory_/"ufc3.log"):null_device),write_logs?"--log_level=info":"--log_level=off","--readback_resolve=full","--ufc_cp_fast_registers=false",graphics.requested.fullscreen?"--fullscreen=true":"--fullscreen=false",settings.fps?"--ufc_show_fps=true":"--ufc_show_fps=false","--vsync=true",settings.keyboard?"--mnk_mode=true":"--mnk_mode=false",settings.mouse?"--mnk_mouse=true":"--mnk_mouse=false","--mnk_sensitivity="+std::to_string(settings.sensitivity)};
   if(!graphics.marker.empty())args.push_back("--ufc_graphics_ready_file="+U8(graphics.marker));
   if(write_logs)args.push_back("--ufc_session_id="+session_id);
   args.push_back(std::string("--ufc_session_edition=")+(original?"original":"reborn"));
@@ -319,23 +346,22 @@ class Session{
   args.push_back(std::string("--ufc_memory_watch_batch=")+(memory_batch?"true":"false"));
   args.push_back("--ufc_memory_watch_batch_verify=false");
   args.push_back(std::string("--ufc_texture_set_cache=")+(texture_cache?"true":"false"));
-  args.push_back(std::string("--ufc_present_parameter_diagnostics=")+((write_logs&&!native)||diagnostics_?"true":"false"));
+  args.push_back(std::string("--ufc_present_parameter_diagnostics=")+(diagnostics_?"true":"false"));
 
-  if(native) AppendNativeResolutionArguments(args,settings.native_internal,settings.native_fsr1,settings.native_present_mode,settings.native_aspect_ratio,settings.native_aspect_width,settings.native_aspect_height);
-  else AppendResolutionArguments(args,settings.output,settings.fsr1);
+  AppendNativeResolutionArguments(args,settings.native_internal,settings.native_fsr1,settings.native_present_mode,settings.native_aspect_ratio,settings.native_aspect_width,settings.native_aspect_height);
   args.push_back(std::string("--ufc_exclusive_fullscreen=")+(settings.exclusive_fullscreen?"true":"false"));
-  if(native)args.push_back("--native_x_renderer_antialiasing="+upscalers::Argument(settings.antialiasing,settings.upscaling));
-  if(native&&settings.shadows)args.push_back(std::string("--native_x_renderer_shadow_scale=")+(settings.shadows==1?"2":"4"));
-  if(native)args.push_back(std::string("--native_x_renderer_frame_generation=")+upscalers::FrameGenerationArgument(settings.frame_generation));
+  args.push_back("--native_x_renderer_antialiasing="+upscalers::Argument(settings.antialiasing,settings.upscaling));
+  if(settings.shadows)args.push_back(std::string("--native_x_renderer_shadow_scale=")+(settings.shadows==1?"2":"4"));
+  args.push_back(std::string("--native_x_renderer_frame_generation=")+upscalers::FrameGenerationArgument(settings.frame_generation));
 #ifndef _WIN32
   // The renderer cannot ask SDL, which lives in this program.
-  if(native)if(const int hz=upscalers::RefreshRate();hz>0)setenv("UFC3MONS_DISPLAY_HZ",std::to_string(hz).c_str(),1);
+  if(const int hz=upscalers::RefreshRate();hz>0)setenv("UFC3MONS_DISPLAY_HZ",std::to_string(hz).c_str(),1);
 #endif
-  if(native)args.push_back(std::string("--native_x_renderer_frame_generation_by=")+(settings.generation_by==1?"dlss":"fsr"));
-  if(native&&hd_textures::Enabled(bundle))args.push_back("--native_x_renderer_hd_textures="+U8(hd_textures::Folder(bundle)));
+  args.push_back(std::string("--native_x_renderer_frame_generation_by=")+(settings.generation_by==1?"dlss":"fsr"));
+  if(hd_textures::Enabled(bundle))args.push_back("--native_x_renderer_hd_textures="+U8(hd_textures::Folder(bundle)));
   if(!precompile){
    // Cosmetic: without the icons the game shows its own.
-   try{if(const auto icons=button_icons::Prepare(settings,bundle,root/"cache"/"button-icons");!icons.empty()){if(native)args.push_back("--native_x_renderer_button_icons="+U8(icons));args.push_back("--ufc_button_fonts="+U8(icons));}}catch(const std::exception&){}
+   try{if(const auto icons=button_icons::Prepare(settings,bundle,root/"cache"/"button-icons");!icons.empty()){args.push_back("--native_x_renderer_button_icons="+U8(icons));args.push_back("--ufc_button_fonts="+U8(icons));}}catch(const std::exception&){}
   }
   try{achievements::Preserve(achievements::UnlockPath(Storage(installation.game)/"user"/(original?"Original-static-v48":"Reborn-static-r9"),0x5451087D));}catch(const std::exception&){}
   args.push_back(std::string("--ufc_trophy_notice=")+(settings.trophy_notice?"true":"false"));
@@ -381,11 +407,11 @@ class Session{
   if(diagnostics_)args.push_back("--ufc_language_diagnostics=true");
   args.push_back("--user_language="+std::to_string(LanguageIds[std::clamp(settings.game_language,0,5)]));
   for(size_t i=0;i<settings.binds.size();++i)args.push_back(std::string("--keybind_")+BindNames[i]+"="+settings.binds[i]);
-  if(precompile){for(auto& a:args){if(a.rfind("--fullscreen=",0)==0)a="--fullscreen=false";else if(a.rfind("--log_file=",0)==0)a="--log_file="+U8(root/"cache"/"precompile.log");else if(a.rfind("--log_level=",0)==0)a=native?"--log_level=info":"--log_level=debug";/* Legacy logs each pipeline it creates only at debug: the progress counts those lines (about 90 KB) */}
+  if(precompile){for(auto& a:args){if(a.rfind("--fullscreen=",0)==0)a="--fullscreen=false";else if(a.rfind("--log_file=",0)==0)a="--log_file="+U8(root/"cache"/"precompile.log");else if(a.rfind("--log_level=",0)==0)a="--log_level=info";}
    std::error_code e;fs::create_directories(root/"cache",e);fs::remove(root/"cache"/"precompile.log",e);args.push_back("--ufc_precompile_only=true");
    // Vulkan Native: D129's preparation (the stored pipelines made for this GPU), progress in a file the launcher reads.
-   if(native){const auto progress=NativePrecompileProgressFile(installation.game);fs::remove(progress,e);args.push_back("--native_x_renderer_prepare_pipelines="+U8(progress));}}
-  if(write_logs){std::ofstream manifest(directory_/"launch.txt");manifest<<"manifest_format=2\nbuild_id="<<BuildId<<"\nsession_id="<<session_id<<"\nedition="<<(original?"original":"reborn")<<"\nlaunch_mode=gameplay\nin_game_mode=not_observed_by_launcher\nlogs_enabled=1\ndiagnostics="<<diagnostics_<<"\nperformance_diag="<<performance_diag<<"\nmeasurement_schema=P5-schema2-2s\nmeasurement_interval_s=2\ngpu_timing_requested="<<gpu_timing_diag<<"\nmeasurement_gpu_timestamps="<<gpu_timing_diag<<"\nmeasurement_wait_frames="<<performance_diag<<"\nmeasurement_resource_timing=0\nmeasurement_limit=existing_rotating_log;16MiB;8_files;driver_sensors_optional;no_scene_detection\ngym_layout_fix="<<(!original&&gym_layout_fix)<<"\nufc_reborn_shirt_aliases="<<shirt_aliases<<"\nufc_memory_watch_batch="<<memory_batch<<"\nufc_texture_set_cache="<<texture_cache<<"\nufc_memory_watch_blocks="<<memory_watch_blocks<<"\nufc_memory_watch_verify=0"<<"\nearly_submit="<<early_submit<<"\nversion="<<Version<<"\nplatform="<<platform<<"\ngame="<<U8(installation.game)<<"\nexe_sha256="<<Hash(exe)<<"\nxex_sha256="<<(original?OriginalSHA:GuestSHA)<<"\ngpu_plugin_requested="<<(native?"native":"xenos")<<"\nreadback_resolve=full\n";for(auto& a:args)manifest<<std::quoted(a)<<'\n';
+   {const auto progress=NativePrecompileProgressFile(installation.game);fs::remove(progress,e);args.push_back("--native_x_renderer_prepare_pipelines="+U8(progress));}}
+  if(write_logs){std::ofstream manifest(directory_/"launch.txt");manifest<<"manifest_format=2\nbuild_id="<<BuildId<<"\nsession_id="<<session_id<<"\nedition="<<(original?"original":"reborn")<<"\ngame_build="<<(settings.game_build==1?"standard":"pgo")<<"\ngame_executable="<<U8(exe.filename())<<"\nlaunch_mode=gameplay\nin_game_mode=not_observed_by_launcher\nlogs_enabled=1\ndiagnostics="<<diagnostics_<<"\nperformance_diag="<<performance_diag<<"\nmeasurement_schema=P5-schema2-2s\nmeasurement_interval_s=2\ngpu_timing_requested="<<gpu_timing_diag<<"\nmeasurement_gpu_timestamps="<<gpu_timing_diag<<"\nmeasurement_wait_frames="<<performance_diag<<"\nmeasurement_resource_timing=0\nmeasurement_limit=existing_rotating_log;16MiB;8_files;driver_sensors_optional;no_scene_detection\ngym_layout_fix="<<(!original&&gym_layout_fix)<<"\nufc_reborn_shirt_aliases="<<shirt_aliases<<"\nufc_memory_watch_batch="<<memory_batch<<"\nufc_texture_set_cache="<<texture_cache<<"\nufc_memory_watch_blocks="<<memory_watch_blocks<<"\nufc_memory_watch_verify=0"<<"\nearly_submit="<<early_submit<<"\nversion="<<Version<<"\nplatform="<<platform<<"\ngame="<<U8(installation.game)<<"\nexe_sha256="<<Hash(exe)<<"\nxex_sha256="<<(original?OriginalSHA:GuestSHA)<<"\ngpu_plugin_requested=native\nreadback_resolve=full\n";for(auto& a:args)manifest<<std::quoted(a)<<'\n';
   for(auto& f:fs::directory_iterator(bundle))if(f.is_regular_file()&&(f.path().extension()==".dll"||f.path().extension()==".so"))manifest<<U8(f.path().filename())<<'='<<Hash(f.path())<<'\n';manifest.close();}
 #ifdef _WIN32
   // v70: exact on-demand resolve readback (about 60 FPS in fight; FULL waited and ran at 30).

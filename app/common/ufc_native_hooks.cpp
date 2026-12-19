@@ -179,7 +179,7 @@ void UfcNativeOnPostSetup(rex::Runtime* runtime, rex::ui::Window* window, const 
   }
   bridge->initialize(profile, runtime->graphics_system(), window, cache_root);
   if (REXCVAR_GET(ufc_native_strict) && (!bridge->hooks_active || !*bridge->hooks_active)) {
-    REXLOG_ERROR("[ufc-native] Vulkan Native could not initialize. Choose Vulkan Legacy in the launcher.");
+    REXLOG_ERROR("[ufc-native] Vulkan Native could not initialize. Update the graphics driver or use safe mode in the launcher.");
     std::exit(ufc::NativeInitializationFailed);
   }
   g_window.store(window, std::memory_order_release);

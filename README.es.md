@@ -1,6 +1,6 @@
 # UFC UNDISPUTED 3 - UFC3MONS RECOMP
 
-<!-- UFC3MONS 1.15.1 -->
+<!-- UFC3MONS 1.15.2 -->
 
 [English](README.md) · [Português (Brasil)](README.pt-BR.md) · **Español**
 
@@ -12,8 +12,8 @@
 **UFC3MONS** es un proyecto experimental y no oficial que ejecuta UFC Undisputed 3 de forma nativa en PC, en Windows y Linux. Usa
 recompilación estática con ReXGlue y, desde la 1.13, un renderizador Vulkan nativo (basado en NativeXRenderer) por defecto.
 
-> **La versión 1.15.1** ya está disponible: corrige un fallo que podía cerrar Reborn al empezar una pelea, el ratón en el menú
-> F1, el HUD y los menús en otras relaciones de aspecto y R3 (saltar canción) en Carrera.
+> **La versión 1.15.2** ya está disponible: elige entre dos versiones del juego en el launcher (PGO o STANDARD), y el pantalón ya
+> no se ve por encima de la camiseta después de la pelea en Reborn y Original. Vulkan Legacy salió del launcher.
 >
 > **La versión 1.13** es la mayor actualización desde el inicio del proyecto: renderizador Vulkan Native, FXAA/SMAA/MSAA, FSR 3.1,
 > DLSS y XeSS, generación de fotogramas, texturas HD opcionales, carga de la pelea en el Modo Carrera un 42 % más rápida, un
@@ -40,7 +40,7 @@ Capturas del juego: 1.13, Vulkan Native, 1280×720, SMAA.</sub></p>
 | --- | --- |
 | Windows | Modo Carrera y Exhibición de Reborn jugables; Original jugable |
 | Linux | AppImage que se actualiza solo y conserva el nombre del archivo; FSR 3.1 y generación de fotogramas; ROG Ally / Steam Deck |
-| Gráficos | Vulkan Native (predeterminado) o Legacy; resolución interna de 540p a 2160p; FXAA, SMAA, MSAA; FSR 1, FSR 3.1, DLSS, XeSS |
+| Gráficos | Vulkan Native; juego en versión PGO o STANDARD; resolución interna de 540p a 2160p; FXAA, SMAA, MSAA; FSR 1, FSR 3.1, DLSS, XeSS |
 | Generación de fotogramas | AMD FSR 3.1 y NVIDIA DLSS, 30→60 y 60→120, desactivada por defecto |
 | Texturas HD | Paquete opcional de 2.782 texturas, descargado, verificado e instalado por el launcher |
 | Shaders | Se compilan una vez en el primer inicio, con barra de progreso (también desde el Modo Juego de Steam en Linux) |
@@ -114,6 +114,7 @@ Si al procesador le falta una instrucción necesaria, el launcher lo avisa antes
 1.14 ── estabilidad: cierre tras algunas peleas corregido · formas tras las peleas de PRIDE corregidas · contador de FPS desactivado por defecto
 1.15 ── ultrawide y otras relaciones de aspecto (experimental) · títulos en Carrera · Paquete HD v5 · modo portátil · actualizador silencioso en Windows
 1.15.1 ── correcciones: cierre de Reborn al empezar una pelea · ratón en el menú F1 · HUD y menús en otras relaciones de aspecto · R3 en Carrera
+1.15.2 ── PGO o STANDARD en el launcher · camisetas después de la pelea en Reborn y Original · Vulkan Legacy retirado
 ```
 
 La 1.10, la 1.11 y la 1.12 fueron internas y se publican juntas como 1.13. Las notas detalladas con mediciones, y la historia desde
@@ -130,7 +131,7 @@ las primeras builds, están en las [Releases](https://github.com/monscriser/UFC3
   mismo nombre y carpeta, así que los accesos directos de Steam siguen funcionando.
 - Teclado configurable; compatibilidad con mando; ratón en el stick derecho (activado por defecto).
 - Exportación de ZIP de diagnóstico. **Guardar registros (logs)** viene desactivado.
-- Seguridad gráfica: tras un fallo de vídeo, restaura el último ajuste que funcionó, cambia a Legacy o juega una vez en modo seguro.
+- Seguridad gráfica: tras un fallo de vídeo, restaura el último ajuste que funcionó o juega una vez en modo seguro.
 - En Windows, la actualización se verifica (SHA-256) y vuelve sola a la versión anterior si algo falla.
 
 <p align="center">
@@ -139,7 +140,7 @@ las primeras builds, están en las [Releases](https://github.com/monscriser/UFC3
 </p>
 
 ### Gráficos, tiempo y rendimiento
-- Renderizador **Vulkan Native** por defecto; el renderizador anterior (**Legacy**) sigue en el launcher.
+- Renderizador **Vulkan Native**. El renderizador anterior (Legacy) salió del launcher en la 1.15.2.
 - Resolución interna 540p, 720p, 900p, 1080p, 1440p o 2160p, ajustada por separado de la salida y del reescalador.
 - Antialiasing: FXAA, SMAA (activado por defecto), MSAA 2x/4x. Reescaladores: FSR 1, FSR 3.1, DLSS, XeSS. Mapas de sombra 2x/4x.
 - Generación de fotogramas (FSR 3.1, DLSS), desactivada por defecto; el contador de FPS (**F6**) distingue fotogramas reales y generados.
@@ -222,7 +223,7 @@ Una compilación limpia aún requiere un SDK compatible, el código generado a p
 | `app/variants/` | Archivos de integración por plataforma y edición |
 | `app/fixes/` | Correcciones de entrada/presentación y muestreadores de diagnóstico opcionales |
 | `sdk-modified/` | Cambios en la GPU/runtime y cabeceras de apoyo |
-| `renderer/nxr-ufc3/` | Renderizador Vulkan Native (NativeXRenderer, MIT) tal como salió en la 1.15.1; cambios en `docs/decisions.md` |
+| `renderer/nxr-ufc3/` | Renderizador Vulkan Native (NativeXRenderer, MIT) tal como salió en la 1.15.2; cambios en `docs/decisions.md` |
 | `scripts/` | Scripts de parche, compilación, empaquetado y medición (rutas locales) |
 | `docs/` | Estado del desarrollo, dependencias, notas de versión, capturas y gráficos |
 | `LICENSES/` | Licencias de terceros incluidas |
@@ -240,8 +241,8 @@ Una compilación limpia aún requiere un SDK compatible, el código generado a p
 
 ## Informar problemas y contribuir
 
-Abre una [issue](https://github.com/monscriser/UFC3MONS/issues) con la versión (por ejemplo 1.15.1), la edición Original/Reborn, el
-renderizador (Native o Legacy), el sistema, CPU, GPU, controlador, escena, modo de juego, los pasos para reproducirlo y los ajustes de
+Abre una [issue](https://github.com/monscriser/UFC3MONS/issues) con la versión (por ejemplo 1.15.2), la edición Original/Reborn, la
+versión del juego (PGO o STANDARD), el sistema, CPU, GPU, controlador, escena, modo de juego, los pasos para reproducirlo y los ajustes de
 pantalla. La pestaña **Diagnóstico** exporta un ZIP con los registros; activa **Guardar registros (logs)** antes, juega y después
 expórtalo. Las capturas ayudan, siempre que no tengan información personal.
 

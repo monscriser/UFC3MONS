@@ -3,6 +3,7 @@
 
 usage: package_113.py windows|linux --baseline 1.9_PACKAGE --reborn EXE --original EXE --plugin LIB --runtime LIB --output PATH
                       [--reborn-avx2 EXE --original-avx2 EXE]
+                      --reborn-standard EXE --original-standard EXE
                       [--vendors FOLDER] [--python-zip ZIP --python-sha256 SHA]
 The baseline (1.9 or later) supplies what did not change (Legacy renderer, Steam art, entry programs). The runtime
 library never comes from it: only the builds in RUNTIMES are accepted. On Linux, run it in
@@ -12,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -24,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import stage_updater as stage
 
 ASSETS = REPO / "source/app/common/assets"
-FRONTDOOR = REPO / "build-tree/build/frontdoor"
+FRONTDOOR = REPO / f"build-tree/build/frontdoor{os.environ.get('UFC_FRONTDOOR_SUFFIX', '')}"
 PROFILE = Path(__file__).resolve().parent / "recomplauncher.json"  # at the package's root, never the baseline's
 RENDERER = Path("E:/UFC3-RexGlue-Lab/sources/nxr-ufc3") if sys.platform == "win32" else Path("/mnt/e/UFC3-RexGlue-Lab/sources/nxr-ufc3")
 VENDORS = {  # library and its licence, in the vendors folder
@@ -67,6 +69,10 @@ def contents(args, windows: bool) -> dict[str, Path]:
         # 1.13 AVX2: the x86-64-v3 builds the launcher runs on processors that have it (ufc_session.h GameExecutable).
         **({"ufc3-launcher-l1-avx2" + (".exe" if windows else ""): args.reborn_avx2} if args.reborn_avx2 else {}),
         **({"ufc3-original-v48-avx2" + (".exe" if windows else ""): args.original_avx2} if args.original_avx2 else {}),
+        # 1.15.2: the builds without PGO, for the launcher's STANDARD choice. On Windows in ui/ (ufc_session.h
+        # StandardGameBinary): the updaters of 1.15 and 1.15.1 refuse a program they do not know directly in data/.
+        ("ui/ufc3-launcher-l1-standard.exe" if windows else "ufc3-launcher-l1-standard"): args.reborn_standard,
+        ("ui/ufc3-original-v48-standard.exe" if windows else "ufc3-original-v48-standard"): args.original_standard,
         "shaders/native/5451087D.pipelines": REPO / "bancada/catalogo-pipelines/native/5451087D.pipelines",
         "licenses/NativeXRenderer.txt": RENDERER / "LICENSE",
         "licenses/NativeXRenderer-notices.md": RENDERER / "THIRD_PARTY_NOTICES.md",
@@ -86,6 +92,13 @@ def contents(args, windows: bool) -> dict[str, Path]:
     if missing:
         sys.exit("missing: " + ", ".join(missing))
     return files
+
+
+def drop_legacy(data: Path) -> None:
+    """1.15.2: the baseline's shader lists of the Legacy renderer, which the launcher no longer offers.
+    rexgpu-xenos stays: the launcher's own window is drawn with it."""
+    for name in ("windows", "linux"):
+        shutil.rmtree(data / "shaders" / name, ignore_errors=True)
 
 
 def finish_programs(root: Path) -> None:
@@ -120,7 +133,7 @@ def copy_into(data: Path, files: dict[str, Path]) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("platform", choices=("windows", "linux"))
-    for name in ("baseline", "reborn", "original", "plugin", "runtime", "output"):
+    for name in ("baseline", "reborn", "original", "plugin", "runtime", "output", "reborn-standard", "original-standard"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--vendors", type=Path)
     parser.add_argument("--reborn-avx2", type=Path)
@@ -151,6 +164,7 @@ def main() -> None:
             shutil.copyfile(PROFILE, root / PROFILE.name)
             shutil.copyfile(stage.APP_SOURCE / "ufc_update.py", root / "data/ufc_update.py")
             copy_into(root / "data", files)
+            drop_legacy(root / "data")
             finish_programs(root)
             if args.python_zip:
                 stage.prepare("windows", root, args.python_zip, args.python_sha256)
@@ -170,7 +184,8 @@ def main() -> None:
             shutil.copyfile(PROFILE, root / PROFILE.name)
             shutil.copyfile(stage.APP_SOURCE / "ufc_update.py", root / "usr/bin/data/ufc_update.py")
             copy_into(root / "usr/bin/data", files)
-            for name in ("ufc3-launcher-l1", "ufc3-original-v48"):
+            drop_legacy(root / "usr/bin/data")
+            for name in ("ufc3-launcher-l1", "ufc3-original-v48", "ufc3-launcher-l1-standard", "ufc3-original-v48-standard"):
                 (root / "usr/bin/data" / name).chmod(0o755)
             stage.prepare("linux", root)
             image = Path(work) / "image.squashfs"

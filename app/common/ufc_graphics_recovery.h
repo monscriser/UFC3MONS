@@ -51,11 +51,11 @@ struct GraphicsRecovery {
   }
  }
  static void SafeMode(Settings& settings){
-  settings.renderer=0;
-  settings.fullscreen=false;
-  settings.output=0;
-  settings.fsr1=false;
-  settings.present_mode=1;
+  settings.native_fullscreen=settings.exclusive_fullscreen=false;
+  settings.native_internal=1;
+  settings.native_fsr1=false;
+  settings.native_present_mode=1;
+  settings.antialiasing=settings.upscaling=settings.frame_generation=settings.shadows=0;
  }
  static void RecordFailure(const fs::path& recovery) {
   auto saved=Load(recovery);
@@ -63,22 +63,21 @@ struct GraphicsRecovery {
   saved.Save(recovery);
  }
  static bool OfferOnDirectPlay(const fs::path& game,const Settings& settings) {
-  return settings.renderer==1&&!game.empty()&&Load(File(game,true)).failures>0;
+  return !game.empty()&&Load(File(game,true)).failures>0;
  }
 };
 
 struct GraphicsLaunch {
  fs::path recovery, marker;
- bool native;
  GraphicsRecovery requested;
  void Finish(int code, bool cancelled)const{
   if(marker.empty())return;
-  const bool ready=Trim(ReadText(marker))==(native?"native":"xenos");
+  const bool ready=Trim(ReadText(marker))=="native";
   std::error_code error;
   fs::remove(marker,error);
   if(cancelled||recovery.empty())return;
   if(ready&&code==0)requested.Save(recovery);
-  else if(native||code!=0)GraphicsRecovery::RecordFailure(recovery);
+  else GraphicsRecovery::RecordFailure(recovery);
  }
 };
 

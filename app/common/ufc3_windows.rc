@@ -2,8 +2,8 @@
 1 24 "ufc3_windows.manifest"
 
 1 VERSIONINFO
-FILEVERSION 1,15,1,0
-PRODUCTVERSION 1,15,1,0
+FILEVERSION 1,15,2,0
+PRODUCTVERSION 1,15,2,0
 FILEOS 0x40004
 FILETYPE 0x1
 BEGIN
@@ -13,10 +13,10 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "UFC3MONS"
       VALUE "FileDescription", "UFC3MONS, UFC Undisputed 3 recompiled for PC"
-      VALUE "FileVersion", "1.15.1.0"
+      VALUE "FileVersion", "1.15.2.0"
       VALUE "LegalCopyright", "UFC3MONS project, github.com/monscriser/UFC3MONS"
       VALUE "ProductName", "UFC3MONS"
-      VALUE "ProductVersion", "1.15.1"
+      VALUE "ProductVersion", "1.15.2"
     END
   END
   BLOCK "VarFileInfo"

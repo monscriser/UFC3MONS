@@ -7,7 +7,7 @@
 #include <string>
 #ifdef _WIN32
 #include <windows.h>
-#else
+#elif !defined(UFC_FRONTDOOR)
 #include <SDL3/SDL.h>
 #endif
 

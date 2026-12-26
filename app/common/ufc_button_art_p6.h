@@ -1,5 +1,10 @@
 #pragma once
+#if __has_include("ufc_button_art_data_p6.h")
 #include "ufc_button_art_data_p6.h"
+#define UFC_HAS_BUTTON_ART_DATA 1
+#else
+#define UFC_HAS_BUTTON_ART_DATA 0
+#endif
 #include "ufc_library.h"
 #include <rex/runtime.h>
 #include <rex/cvar.h>
@@ -9,6 +14,7 @@
 REXCVAR_DEFINE_BOOL(ufc_xbox_button_art,true,"UFC","Restore existing Reborn Xbox A/B texture in menus containing the known PlayStation artwork");
 REXCVAR_DEFINE_BOOL(ufc_xbox_button_signature_positive,false,"Tests","Change only expected texture signature; refuse every overlay");
 namespace ufc_button_art {
+#if UFC_HAS_BUTTON_ART_DATA
 inline uint32_t U32(const std::string& b,size_t at){return(uint32_t(uint8_t(b.at(at)))<<24)|(uint32_t(uint8_t(b.at(at+1)))<<16)|(uint32_t(uint8_t(b.at(at+2)))<<8)|uint8_t(b.at(at+3));}
 inline bool Apply(std::string& bytes,bool positive=false){
  if(bytes.size()<0x50)return false;
@@ -26,8 +32,14 @@ inline bool Apply(std::string& bytes,bool positive=false){
  }
  return false;
 }
+#endif
 }
 inline void MountUfcXboxButtonArt(rex::Runtime* runtime,const std::filesystem::path& game){
+#if !UFC_HAS_BUTTON_ART_DATA
+ (void)runtime;(void)game;
+ REXLOG_INFO("[ufc-button-art] enabled=false overlays=0 reason=no_patch_data");
+ return;
+#else
  if(!REXCVAR_GET(ufc_xbox_button_art)){REXLOG_INFO("[ufc-button-art] enabled=false overlays=0");return;}
  unsigned applied=0,refused=0,already=0;
  for(const auto& known:ufc_button_art::Assets){
@@ -50,4 +62,5 @@ inline void MountUfcXboxButtonArt(rex::Runtime* runtime,const std::filesystem::p
   ++applied;
  }
  REXLOG_INFO("[ufc-button-art] enabled=true overlays={} refused={} positive={} already_correct={} input_mapping_unchanged=true",applied,refused,REXCVAR_GET(ufc_xbox_button_signature_positive),already);
+#endif
 }

@@ -1,5 +1,10 @@
 #pragma once
+#if __has_include("ufc_shirt_alias_data.h")
 #include "ufc_shirt_alias_data.h"
+#define UFC_HAS_SHIRT_ALIAS_DATA 1
+#else
+#define UFC_HAS_SHIRT_ALIAS_DATA 0
+#endif
 #include "ufc_shirt_org.h"
 #include "ufc_shirt_org_data.h"
 #include <fstream>
@@ -271,13 +276,17 @@ inline void MountUfcShirtAliases(rex::Runtime* runtime,const std::filesystem::pa
  try{
   const char* relative[]={"DAT/chara/figacce.mpc","DAT/static_x.mpc"};
   const char* guest[]={"game:\\DAT\\chara\\figacce.mpc","game:\\DAT\\static_x.mpc"};
-  const char* before[]={ufc_shirt_alias::Before0,ufc_shirt_alias::Before1};
-  const char* after[]={ufc_shirt_alias::After0,ufc_shirt_alias::After1};
   std::array<rex::filesystem::HostPathEntry*,2> entries{};std::array<fs::path,2> source{},target{};
   std::array<std::string,2> hashes{};
   // Validate the pair before creating or mounting either output.
   for(unsigned i=0;i<2;++i){entries[i]=dynamic_cast<rex::filesystem::HostPathEntry*>(runtime->file_system()->ResolvePath(guest[i]));if(!entries[i]){REXLOG_WARN("[ufc-shirt-aliases] enabled=true applied=false reason=missing_entry");return;}source[i]=entries[i]->host_path();hashes[i]=ufc::Hash(source[i]);}
   if(ufc_shirt_alias_r12::TryMount(runtime,game,entries,source,hashes))return;
+#if !UFC_HAS_SHIRT_ALIAS_DATA
+  REXLOG_INFO("[ufc-shirt-aliases] enabled=true applied=false reason=no_r11_patch_data");
+  return;
+#else
+  const char* before[]={ufc_shirt_alias::Before0,ufc_shirt_alias::Before1};
+  const char* after[]={ufc_shirt_alias::After0,ufc_shirt_alias::After1};
   for(unsigned i=0;i<2;++i){if(hashes[i]!=before[i]){REXLOG_WARN("[ufc-shirt-aliases] enabled=true applied=false reason=unrecognized_source asset={} preserving=true",relative[i]);return;}}
   if(REXCVAR_GET(ufc_shirt_alias_signature_positive)){REXLOG_INFO("[ufc-shirt-aliases] enabled=true applied=false reason=positive_signature_refused preserving=true");return;}
   for(unsigned i=0;i<2;++i){
@@ -308,5 +317,6 @@ inline void MountUfcShirtAliases(rex::Runtime* runtime,const std::filesystem::pa
    ufc_shirt_org::Register(entries[0],ufc_path,pride_path);
    REXLOG_INFO("[ufc-shirt-org] enabled=true applied=true ufc_patches={} pride_patches={} initial=UFC",std::size(ufc_shirt_org::UfcPatches),std::size(ufc_shirt_org::PridePatches));
   }
+#endif
  }catch(const std::exception& e){REXLOG_ERROR("[ufc-shirt-aliases] enabled=true applied=false reason=exception preserving=true error={}",e.what());}
 }

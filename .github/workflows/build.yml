@@ -1,0 +1,82 @@
+name: Build UFC3MONS
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  frontdoor-linux:
+    name: Frontdoor (Linux x86_64)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y clang ninja-build cmake
+
+      - name: Configure & build UFC3 frontdoor
+        run: |
+          cmake -S . -B build-linux -G Ninja \
+            -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DUFC3MONS_BUILD_FRONTDOOR=ON
+          cmake --build build-linux --target UFC3
+
+      - name: Verify helper scripts & offline memory generator
+        run: |
+          python3 scripts/generate_offline_memory.py --empty --output build-linux/ufc_offline_memory.h
+          test -s build-linux/ufc_offline_memory.h
+          python3 -m py_compile app/common/ufc_update.py scripts/generate_offline_memory.py
+
+      - name: Verify legacy renderer headers present
+        run: |
+          test -s sdk-modified/beta15/gpu/ufc_texture_set_cache_p10.h
+          test -s sdk-modified/beta15/gpu/ufc_constant_set_cache.h
+          test -s sdk-modified/beta15/gpu/ufc_hoist_uploads.h
+
+      - name: Upload Linux frontdoor artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ufc3-frontdoor-linux
+          path: build-linux/UFC3
+
+  frontdoor-windows:
+    name: Frontdoor (Windows x86_64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Ninja & LLVM-MinGW
+        shell: pwsh
+        run: |
+          choco install -y ninja
+          $url = "https://github.com/mstorsjo/llvm-mingw/releases/download/20250402/llvm-mingw-20250402-ucrt-x86_64.zip"
+          Invoke-WebRequest -Uri $url -OutFile llvm-mingw.zip
+          Expand-Archive -Path llvm-mingw.zip -DestinationPath C:\llvm-mingw -Force
+          $bin = (Get-ChildItem C:\llvm-mingw -Directory | Select-Object -First 1).FullName + "\bin"
+          "$bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Configure & build UFC3.exe frontdoor
+        shell: pwsh
+        run: |
+          cmake -S . -B build-win -G Ninja `
+            -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-clang++ `
+            -DCMAKE_RC_COMPILER=x86_64-w64-mingw32-windres `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DUFC3MONS_BUILD_FRONTDOOR=ON
+          cmake --build build-win --target UFC3
+
+      - name: Verify helper scripts & offline memory generator
+        shell: pwsh
+        run: |
+          python scripts/generate_offline_memory.py --empty --output build-win/ufc_offline_memory.h
+          python -m py_compile app/common/ufc_update.py scripts/generate_offline_memory.py
+
+      - name: Upload Windows frontdoor artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ufc3-frontdoor-windows
+          path: build-win/UFC3.exe

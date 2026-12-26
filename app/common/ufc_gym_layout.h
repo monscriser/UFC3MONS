@@ -1,5 +1,10 @@
 #pragma once
+#if __has_include("ufc_gym_patch.h")
 #include "ufc_gym_patch.h"
+#define UFC_HAS_GYM_PATCH 1
+#else
+#define UFC_HAS_GYM_PATCH 0
+#endif
 #include "ufc_library.h"
 #include <rex/cvar.h>
 #include <rex/runtime.h>
@@ -35,6 +40,11 @@ inline void BuildSingleArenaRefCarousel(std::string& data){
 }
 
 inline void MountUfcGymLayout(rex::Runtime* runtime,const std::filesystem::path& game){
+#if !UFC_HAS_GYM_PATCH
+ (void)runtime;(void)game;
+ REXLOG_INFO("[ufc-gym-layout] enabled=false applied=false reason=no_patch_data");
+ return;
+#else
  if(!REXCVAR_GET(ufc_reborn_gym_layout)){REXLOG_INFO("[ufc-gym-layout] enabled=false applied=false reason=disabled");return;}
  try{
   const auto source=game/"DAT/menu/mad/EXH_stgref.pac";
@@ -68,6 +78,7 @@ inline void MountUfcGymLayout(rex::Runtime* runtime,const std::filesystem::path&
   REXLOG_INFO("[ufc-gym-layout] enabled=true applied=true dynamic_r12={} asset=EXH_stgref.pac source_sha256={} output_sha256={} cache={}",is_r12,src_hash,ufc_gym_patch::TargetSha,ufc::U8(target));
   // EXH_stgref_pr.pac is left alone on purpose: PRIDE has one arena and one referee, and wheels would only repeat them.
  }catch(const std::exception& e){REXLOG_ERROR("[ufc-gym-layout] enabled=true applied=false reason=exception preserving=true error={}",e.what());}
+#endif
 }
 
 // Reborn 1.2: UFC (promo 0) has multiple arenas (full arena + referee carousel), while WEC (promo 6)

@@ -2,7 +2,12 @@
 #include <filesystem>
 namespace rex { class Runtime; } namespace rex::ui { class Window; }
 void UfcNativeOnPostSetup(rex::Runtime* runtime, rex::ui::Window* window, const std::filesystem::path& cache_root);  // ufc_native_hooks.cpp
+#if __has_include("ufc_offline_memory.h")
 #include "ufc_offline_memory.h"
+#else
+namespace rex::memory { class Memory; }
+inline void ApplyUfcOfflineMemory(rex::memory::Memory*) {}
+#endif
 #include "ufc3_init.h"
 #include "fps_overlay.h"
 #include "ufc_launcher_ui.h"

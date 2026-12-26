@@ -30,11 +30,24 @@ if(UFC3MONS_BUILD_FRONTDOOR)
         GIT_TAG v3.4.0
         GIT_SHALLOW TRUE
       )
-      FetchContent_GetProperties(tomlplusplus)
-      if(NOT tomlplusplus_POPULATED)
-        FetchContent_Populate(tomlplusplus)
-      endif()
+      FetchContent_MakeAvailable(tomlplusplus)
       set(UFC3_TOML_INCLUDE_DIR "${tomlplusplus_SOURCE_DIR}/include")
+    endif()
+  endif()
+
+  set(UFC3_IMGUI_INCLUDE_DIR "" CACHE PATH "Optional local include directory containing imstb_truetype.h")
+  if(NOT UFC3_IMGUI_INCLUDE_DIR)
+    if(REXSDK_DIR AND EXISTS "${REXSDK_DIR}/thirdparty/imgui/imstb_truetype.h")
+      set(UFC3_IMGUI_INCLUDE_DIR "${REXSDK_DIR}/thirdparty/imgui")
+    else()
+      FetchContent_Declare(
+        imgui
+        GIT_REPOSITORY https://github.com/ocornut/imgui.git
+        GIT_TAG v1.91.8
+        GIT_SHALLOW TRUE
+      )
+      FetchContent_MakeAvailable(imgui)
+      set(UFC3_IMGUI_INCLUDE_DIR "${imgui_SOURCE_DIR}")
     endif()
   endif()
 
@@ -46,7 +59,7 @@ if(UFC3MONS_BUILD_FRONTDOOR)
   add_executable(UFC3 ${FRONTDOOR_SOURCES})
   target_compile_definitions(UFC3 PRIVATE UFC_FRONTDOOR=1)
   target_include_directories(UFC3 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/app/common")
-  target_include_directories(UFC3 SYSTEM PRIVATE "${UFC3_TOML_INCLUDE_DIR}")
+  target_include_directories(UFC3 SYSTEM PRIVATE "${UFC3_TOML_INCLUDE_DIR}" "${UFC3_IMGUI_INCLUDE_DIR}")
 
   if(WIN32)
     target_compile_definitions(UFC3 PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)

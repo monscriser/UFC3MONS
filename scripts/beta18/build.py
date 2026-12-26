@@ -190,7 +190,11 @@ REPO_UNITS = {u: Path(__file__).resolve().parents[2] / f"app/common/{u}.cpp" for
 EXTRA_CXX = shlex.split(os.environ.get("UFC_EXTRA_CXXFLAGS", "")) if "shlex" in globals() else []
 EXTRA_LD = shlex.split(os.environ.get("UFC_EXTRA_LDFLAGS", "")) if "shlex" in globals() else []
 
+# Separate generated image bounds, registration and fixed switch for Reborn 1.2.
+REBORN12 = os.environ.get("UFC_REBORN12_CASE")
 def run(args, cwd, log):
+    if REBORN12 and "-c" in args:
+        args = [args[0], "-I" + REBORN12 + "/generated", *args[1:]]
     reuse = os.environ.get("UFC_REPEAT_GUARD_DIAG_OBJECTS")
     if reuse and "-c" in args:
         target = Path(args[args.index("-o") + 1])
@@ -289,6 +293,20 @@ def rebuild_original_inputs(name, variant, link, output):
 
 def build(name, control):
     v = V[name]; out = f"{P14}/build/{name}" + os.environ.get("UFC_OUT_SUFFIX", "") + ("-control" if control else "") + ("-medicao" if MEASURE else "") + ("-selectdiag" if os.environ.get("UFC_SELECT_PREVIEW_DIAG") == "1" else ""); os.makedirs(out, exist_ok=True)
+    if REBORN12:
+        if name not in ("win-reborn", "linux-reborn") or control or not os.environ.get("UFC_OUT_SUFFIX"):
+            sys.exit("Reborn 1.2 requires win-reborn or linux-reborn with a dedicated build suffix")
+        case = Path(REBORN12)
+        if not json.loads((case / "generation-audit.json").read_text())["accepted_for_build"]:
+            sys.exit("Reborn 1.2 generation failed")
+        if not (case / "integration.json").is_file() or os.environ.get("UFC_REPEAT_GUARD_DIAG_OBJECTS"):
+            sys.exit("Reborn 1.2 requires integrated sources and fresh app objects")
+        is_std = "-standard" in os.environ.get("UFC_OUT_SUFFIX", "") or os.environ.get("UFC_OUT_SUFFIX") == "-reborn12"
+        exe_base = "ufc3-reborn12-standard" if is_std else "ufc3-reborn12"
+        v = dict(v, exe=exe_base + (".exe" if name.startswith("win") else ""))
+        if os.environ.get("UFC_REBORN12_OUT_IN_BUILD") != "1":
+            out = str(case / "app")
+            os.makedirs(out, exist_ok=True)
     link = load_recipe(v["link"])
     if "original" in name and not control:
         link = rebuild_original_inputs(name, v, link, out)
@@ -435,7 +453,8 @@ def build(name, control):
                 tr.insert(next(i for i, a in enumerate(tr) if a.startswith("-I")), "-I/mnt/e/UFC3-RexGlue-Lab/sources/nxr-ufc3/include")
             if unit == "ufc_shirt_fit" and "reborn" in name:  # 1.15.2: each game has its own list of shirts
                 tr.insert(1, "-DUFC_SHIRT_FIT_REBORN=1")
-            print(f"[{name}] compile {unit}"); run(tr, v["cwd"], f"{out}/{unit}.log")
+            if not (os.environ.get("UFC_FAST_LINK") == "1" and Path(f"{out}/{unit}{v['ext']}").is_file()):
+                print(f"[{name}] compile {unit}"); run(tr, v["cwd"], f"{out}/{unit}.log")
             link.insert(link.index("-o"), f"{out}/{unit}{v['ext']}")
         # Reborn: ufc_language (NtCreateFile wrapper) from the P14 sources, for the career
         # magazine readback window. The Original keeps its own language unit (readback is on there).
@@ -477,20 +496,31 @@ def build(name, control):
     if "reborn" in name and not control:
         old_hud = next((a for a in link if re.search(r"/ufc_career_hud\.(obj|o)$", a)), None)
         if old_hud:
-            hud = swap(load_recipe(v["main"]), src, str(Path(__file__).resolve().parents[2] / "app/common/ufc_career_hud_p6.cpp"))
-            hud[hud.index("-o") + 1] = f"{out}/ufc_career_hud{v['ext']}"
-            print(f"[{name}] compile ufc_career_hud (issue #31 guard)"); run(hud, v["cwd"], f"{out}/ufc_career_hud.log")
-            link = swap(link, old_hud, f"{out}/ufc_career_hud{v['ext']}")
+            has_r11_hud = not REBORN12 or "sub_83659000" in (Path(REBORN12) / "generated/ufc3_funcs.h").read_text(encoding="latin-1")
+            if has_r11_hud:
+                hud = swap(load_recipe(v["main"]), src, str(Path(__file__).resolve().parents[2] / "app/common/ufc_career_hud_p6.cpp"))
+                hud[hud.index("-o") + 1] = f"{out}/ufc_career_hud{v['ext']}"
+                print(f"[{name}] compile ufc_career_hud (issue #31 guard)"); run(hud, v["cwd"], f"{out}/ufc_career_hud.log")
+                link = swap(link, old_hud, f"{out}/ufc_career_hud{v['ext']}")
+            else:
+                link = [a for a in link if a != old_hud and not re.search(r"/ufc_hud_state_trace\.(obj|o)$", a)]
     # A13 test (off by default): UFC_A13_OBJS=<dir> swaps every recompiled chunk for that directory's objects
     # (register options stage A, with the P6 hand edits of chunk 76 reapplied), win-reborn only.
     # BETA 1.8 PGO: UFC_RECOMP_OBJS_<VARIANT>=<dir> does the same for any variant (objects from pgo_recomp.py,
     # which keeps the base names, so the chunk 229 swap below still finds its object).
     a13 = os.environ.get("UFC_A13_OBJS") if name == "win-reborn" else None
     a13 = os.environ.get("UFC_RECOMP_OBJS_" + name.replace("-", "_").upper()) or a13
+    if REBORN12:
+        if not a13:
+            a13 = str(case / ("win" if name.startswith("win") else "linux"))
+        expected = {f.name + v["ext"] for f in (case / "generated").glob("*.cpp")}
+        if not expected or expected != {f.name for f in Path(a13).glob("*" + v["ext"])}:
+            sys.exit(f"Reborn 1.2 recomp objects missing or stale in {a13}")
     if a13:
         olds = [a for a in link if re.search(r"ufc3_(recomp\.\d+|init|register)(\.cpp)?\.(obj|o)$", a)]
         news = sorted(os.path.join(a13, f) for f in os.listdir(a13) if f.endswith(v["ext"]))
-        if len(news) != len(olds): sys.exit(f"[{name}] {a13}: {len(news)} objects for {len(olds)} recompiled chunks")
+        if not REBORN12 and len(news) != len(olds): sys.exit(f"[{name}] {a13}: {len(news)} objects for {len(olds)} recompiled chunks")
+        if REBORN12 and len(news) < len(olds): sys.exit(f"[{name}] {a13}: {len(news)} objects < {len(olds)} recompiled chunks")
         at = link.index(olds[0])
         link = [a for a in link if a not in olds]
         link[at:at] = news
@@ -499,7 +529,9 @@ def build(name, control):
         print(f"[{name}] recompiled chunks: {len(olds)} objects -> {len(news)} from {a13}")
     # BETA 1.5 fix: UFC_SWAP_OBJ_<VARIANT>="old=new" swaps one object (Reborn recomp chunk 229, switch fix).
     sw = os.environ.get("UFC_SWAP_OBJ_" + name.replace("-", "_").upper())
-    if sw:
+    if REBORN12:
+        if sw: sys.exit("Refusing a foreign switch replacement for Reborn 1.2")
+    elif sw:
         old, new = sw.split("=", 1)
         assert old in link, old
         link[link.index(old)] = new

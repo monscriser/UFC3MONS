@@ -147,41 +147,41 @@ inline void AutoSaveBackup(const Installation& installation){
   for(size_t i=2;i<autos.size();++i)fs::remove(autos[i],e);
  }catch(const std::exception&){}  // no save yet, or the folder is read-only: the game starts anyway
 }
-inline fs::path GameBinary(const fs::path& bundle,bool original=false){
+inline fs::path GameBinary(const fs::path& bundle,bool original=false,bool reborn12=false){
 #ifdef _WIN32
- return bundle/(original?"ufc3-original-v48.exe":"ufc3-launcher-l1.exe");
+ return bundle/(original?"ufc3-original-v48.exe":reborn12?"ufc3-reborn12.exe":"ufc3-launcher-l1.exe");
 #else
- return bundle/(original?"ufc3-original-v48":"ufc3-launcher-l1");
+ return bundle/(original?"ufc3-original-v48":reborn12?"ufc3-reborn12":"ufc3-launcher-l1");
 #endif
 }
 // 1.13: the same game built for x86-64-v3 (AVX2), next to the compatibility executable above, which every package keeps.
-inline fs::path OptimizedGameBinary(const fs::path& bundle,bool original=false){
+inline fs::path OptimizedGameBinary(const fs::path& bundle,bool original=false,bool reborn12=false){
 #ifdef _WIN32
- return bundle/(original?"ufc3-original-v48-avx2.exe":"ufc3-launcher-l1-avx2.exe");
+ return bundle/(original?"ufc3-original-v48-avx2.exe":reborn12?"ufc3-reborn12-avx2.exe":"ufc3-launcher-l1-avx2.exe");
 #else
- return bundle/(original?"ufc3-original-v48-avx2":"ufc3-launcher-l1-avx2");
+ return bundle/(original?"ufc3-original-v48-avx2":reborn12?"ufc3-reborn12-avx2":"ufc3-launcher-l1-avx2");
 #endif
 }
 // The executable this computer runs: the optimized one when the CPU has every x86-64-v3 extension, the file is there
 // and --disable-avx2 was not given; otherwise the compatibility one.
-inline fs::path GameExecutable(const fs::path& bundle,bool original,const CpuInfo& cpu){
- const auto optimized=OptimizedGameBinary(bundle,original);
- return *CompatibilityReason(cpu,fs::is_regular_file(optimized))?GameBinary(bundle,original):optimized;
+inline fs::path GameExecutable(const fs::path& bundle,bool original,const CpuInfo& cpu,bool reborn12=false){
+ const auto optimized=OptimizedGameBinary(bundle,original,reborn12);
+ return *CompatibilityReason(cpu,fs::is_regular_file(optimized))?GameBinary(bundle,original,reborn12):optimized;
 }
 // 1.15.2: the same game built without the recorded-play optimization (PGO), for the launcher's PGO / STANDARD choice.
 // On Windows the package carries it in data/ui: the updaters of 1.15 and 1.15.1 refuse a release with a program they do
 // not know directly in data/. It runs from data/, next to the libraries, as a link (or a copy) renewed after an update.
-inline fs::path StandardGameBinary(const fs::path& bundle,bool original=false){
+inline fs::path StandardGameBinary(const fs::path& bundle,bool original=false,bool reborn12=false){
 #ifdef _WIN32
- return bundle/"ui"/(original?"ufc3-original-v48-standard.exe":"ufc3-launcher-l1-standard.exe");
+ return bundle/"ui"/(original?"ufc3-original-v48-standard.exe":reborn12?"ufc3-reborn12-standard.exe":"ufc3-launcher-l1-standard.exe");
 #else
- return bundle/(original?"ufc3-original-v48-standard":"ufc3-launcher-l1-standard");
+ return bundle/(original?"ufc3-original-v48-standard":reborn12?"ufc3-reborn12-standard":"ufc3-launcher-l1-standard");
 #endif
 }
 // The executable for the player's choice; the PGO one when the STANDARD one is not there.
-inline fs::path SelectedGameBinary(const fs::path& bundle,bool original,int build,const CpuInfo& cpu){
- const auto packaged=StandardGameBinary(bundle,original);std::error_code e;
- if(build!=1||!fs::is_regular_file(packaged,e))return GameExecutable(bundle,original,cpu);
+inline fs::path SelectedGameBinary(const fs::path& bundle,bool original,int build,const CpuInfo& cpu,bool reborn12=false){
+ const auto packaged=StandardGameBinary(bundle,original,reborn12);std::error_code e;
+ if(build!=1||!fs::is_regular_file(packaged,e))return GameExecutable(bundle,original,cpu,reborn12);
 #ifdef _WIN32
  const auto ready=bundle/packaged.filename();
  if(fs::equivalent(packaged,ready,e))return ready;
@@ -268,9 +268,10 @@ inline bool NativePrecompileProgress(const fs::path& game,int& done,int& total,s
 }
 
 class Session{
- std::thread waiter_;std::atomic<bool> running_{false};std::atomic<int> code_{-1};fs::path directory_;bool diagnostics_=false;
+ std::thread waiter_;std::atomic<bool> running_{false};std::atomic<int> code_{-1};fs::path directory_;bool diagnostics_=false;bool detached_=false;
  public:
- ~Session(){Wait();}
+ ~Session(){if(detached_)std::_Exit(0);Wait();}
+ void Detach(){detached_=true;}
  bool Running()const{return running_.load();}int ExitCode()const{return code_.load();}fs::path Directory()const{return directory_;}
  void Wait(){if(waiter_.joinable())waiter_.join();}
  // precompile=true: optional "Pre-compile shaders" run. The game creates every stored pipeline with this
@@ -282,7 +283,9 @@ class Session{
   auto settings=preferred;
   if(safe_video)GraphicsRecovery::SafeMode(settings);
   settings.game_language = EffectiveGameLanguage(settings.game_language);
-  bool original=!installation.iso.empty()||Hash(installation.game/"default.xex")==OriginalSHA;
+  const std::string guest_hash=installation.iso.empty()?Hash(installation.game/"default.xex"):OriginalSHA;
+  const bool original=guest_hash==OriginalSHA,reborn12=guest_hash==Reborn12SHA;
+  if(!original&&!IsRebornHash(guest_hash))throw std::runtime_error("Unsupported game executable.");
   // 1.9 AVX2.md: refuse a CPU below the game executable's instruction set before starting it (the front door has no SSE4 code).
   {const auto cpu=DetectCpu();const auto missing=MissingCpuRequirement(cpu,original);if(!missing.empty())throw std::runtime_error("Processador incompatível / Incompatible processor: "+cpu.brand+"\n\nFalta / Missing: "+missing+"\n\nO UFC3MONS exige um processador x86-64 com SSSE3 e SSE4.1"+std::string(original?"":" (SSE4.2 no Reborn para Windows)")+". AVX2 nao e necessario.\nUFC3MONS requires an x86-64 processor with SSSE3 and SSE4.1"+std::string(original?"":" (SSE4.2 for Reborn on Windows)")+". AVX2 is not required.");}
   if(!original)PrepareLocalizedNames(installation.game,settings.game_language);
@@ -294,7 +297,7 @@ class Session{
   const bool memory_watch_blocks=qa_bool("UFC_QA_MEMORY_WATCH_BLOCKS",true);
   const bool gym_layout_fix=qa_bool("UFC_QA_GYM_LAYOUT_FIX",true);
   const bool forced_logs=std::getenv("UFC_FORCE_SESSION_LOGS")&&std::string_view(std::getenv("UFC_FORCE_SESSION_LOGS"))=="1";
-  const bool write_logs=true;/* the native renderer always logs */const bool performance_diag=write_logs&&qa_bool("UFC_QA_MEASURE",false)/*Ally 18/11/2026: logs alone no longer start the 2 s telemetry, per-frame wait log and /proc dumps (20 MB of log per 5 min in a Career fight); UFC_QA_MEASURE=1 turns them on*/;const bool gpu_timing_diag=performance_diag&&qa_bool("UFC_QA_GPU_TIMING",false);diagnostics_=write_logs&&qa_bool("UFC_QA_DIAGNOSTICS",false);auto root=Storage(installation.game);auto exe=GameBinary(bundle,original);if(!fs::is_regular_file(exe))throw std::runtime_error("O executável nativo não acompanha este launcher. Extraia o pacote completo.");exe=SelectedGameBinary(bundle,original,settings.game_build,DetectCpu());
+  const bool write_logs=true;/* the native renderer always logs */const bool performance_diag=write_logs&&qa_bool("UFC_QA_MEASURE",false)/*Ally 18/11/2026: logs alone no longer start the 2 s telemetry, per-frame wait log and /proc dumps (20 MB of log per 5 min in a Career fight); UFC_QA_MEASURE=1 turns them on*/;const bool gpu_timing_diag=performance_diag&&qa_bool("UFC_QA_GPU_TIMING",false);diagnostics_=write_logs&&qa_bool("UFC_QA_DIAGNOSTICS",false);auto root=Storage(installation.game);auto exe=GameBinary(bundle,original,reborn12);if(!fs::is_regular_file(exe))throw std::runtime_error("O executável nativo não acompanha este launcher. Extraia o pacote completo.");exe=SelectedGameBinary(bundle,original,settings.game_build,DetectCpu(),reborn12);
 #ifdef _WIN32
   // Item 13: check the runtime files before starting, so a missing DLL is reported here and not as a silent crash.
   for(auto name:{"librexruntime.dll","rexgpu-xenos.dll","libc++.dll","libunwind.dll"})if(!fs::is_regular_file(bundle/name))throw std::runtime_error(std::string("Arquivo ausente na pasta data: ")+name+". Extraia o pacote completo.");
@@ -368,6 +371,7 @@ class Session{
   args.push_back(std::string("--ufc_trophy_sound=")+(settings.trophy_sound?"true":"false"));
   args.push_back(std::string("--ufc_trophy_xbox=")+(settings.trophy_xbox?"true":"false"));
   args.push_back(std::string("--ufc_switch_controller=")+(button_icons::Selected(settings)==button_icons::Nintendo?"true":"false"));
+  args.push_back(std::string("--ufc_controller_vibration=")+(settings.controller_vibration?"true":"false"));
   // P14.11 texture filtering: launcher choice -> SDK anisotropic_override (-1 game, 0 off, 2 = 2x, 3 = 4x (SDK default), 4 = 8x, 5 = 16x).
   {static const int aniso[]={-1,0,2,3,4,5};args.push_back("--anisotropic_override="+std::to_string(aniso[std::clamp(settings.texture_filter,0,5)]));}
   if(!installation.iso.empty())args.push_back("--ufc_iso_path="+U8(installation.iso));
@@ -391,6 +395,7 @@ class Session{
   args.push_back(std::string("--ufc_full_technique_rewards=")+(settings.full_technique_rewards?"true":"false"));
   args.push_back(std::string("--ufc_max_skill_training=")+(settings.max_skill_training?"true":"false"));
   args.push_back(std::string("--ufc_multi_skill_training=")+(settings.multi_skill_training?"true":"false"));
+  args.push_back(std::string("--ufc_skip_intro=")+(settings.skip_intro?"true":"false"));
   args.push_back(std::string("--ufc_rex_steady_skin_light=")+(settings.steady_skin_light?"true":"false"));
   AtomicText(CheatsFile(),CheatsText(settings));args.push_back("--ufc_cheats_file="+U8(CheatsFile()));
   // The preserving synchronous backend is required until async fidelity is validated.
@@ -411,7 +416,7 @@ class Session{
    std::error_code e;fs::create_directories(root/"cache",e);fs::remove(root/"cache"/"precompile.log",e);args.push_back("--ufc_precompile_only=true");
    // Vulkan Native: D129's preparation (the stored pipelines made for this GPU), progress in a file the launcher reads.
    {const auto progress=NativePrecompileProgressFile(installation.game);fs::remove(progress,e);args.push_back("--native_x_renderer_prepare_pipelines="+U8(progress));}}
-  if(write_logs){std::ofstream manifest(directory_/"launch.txt");manifest<<"manifest_format=2\nbuild_id="<<BuildId<<"\nsession_id="<<session_id<<"\nedition="<<(original?"original":"reborn")<<"\ngame_build="<<(settings.game_build==1?"standard":"pgo")<<"\ngame_executable="<<U8(exe.filename())<<"\nlaunch_mode=gameplay\nin_game_mode=not_observed_by_launcher\nlogs_enabled=1\ndiagnostics="<<diagnostics_<<"\nperformance_diag="<<performance_diag<<"\nmeasurement_schema=P5-schema2-2s\nmeasurement_interval_s=2\ngpu_timing_requested="<<gpu_timing_diag<<"\nmeasurement_gpu_timestamps="<<gpu_timing_diag<<"\nmeasurement_wait_frames="<<performance_diag<<"\nmeasurement_resource_timing=0\nmeasurement_limit=existing_rotating_log;16MiB;8_files;driver_sensors_optional;no_scene_detection\ngym_layout_fix="<<(!original&&gym_layout_fix)<<"\nufc_reborn_shirt_aliases="<<shirt_aliases<<"\nufc_memory_watch_batch="<<memory_batch<<"\nufc_texture_set_cache="<<texture_cache<<"\nufc_memory_watch_blocks="<<memory_watch_blocks<<"\nufc_memory_watch_verify=0"<<"\nearly_submit="<<early_submit<<"\nversion="<<Version<<"\nplatform="<<platform<<"\ngame="<<U8(installation.game)<<"\nexe_sha256="<<Hash(exe)<<"\nxex_sha256="<<(original?OriginalSHA:GuestSHA)<<"\ngpu_plugin_requested=native\nreadback_resolve=full\n";for(auto& a:args)manifest<<std::quoted(a)<<'\n';
+  if(write_logs){std::ofstream manifest(directory_/"launch.txt");manifest<<"manifest_format=2\nbuild_id="<<BuildId<<"\nsession_id="<<session_id<<"\nedition="<<(original?"original":"reborn")<<"\ngame_build="<<(settings.game_build==1?"standard":"pgo")<<"\ngame_executable="<<U8(exe.filename())<<"\nlaunch_mode=gameplay\nin_game_mode=not_observed_by_launcher\nlogs_enabled=1\ndiagnostics="<<diagnostics_<<"\nperformance_diag="<<performance_diag<<"\nmeasurement_schema=P5-schema2-2s\nmeasurement_interval_s=2\ngpu_timing_requested="<<gpu_timing_diag<<"\nmeasurement_gpu_timestamps="<<gpu_timing_diag<<"\nmeasurement_wait_frames="<<performance_diag<<"\nmeasurement_resource_timing=0\nmeasurement_limit=existing_rotating_log;16MiB;8_files;driver_sensors_optional;no_scene_detection\ngym_layout_fix="<<(!original&&gym_layout_fix)<<"\nufc_reborn_shirt_aliases="<<shirt_aliases<<"\nufc_memory_watch_batch="<<memory_batch<<"\nufc_texture_set_cache="<<texture_cache<<"\nufc_memory_watch_blocks="<<memory_watch_blocks<<"\nufc_memory_watch_verify=0"<<"\nearly_submit="<<early_submit<<"\nversion="<<Version<<"\nplatform="<<platform<<"\ngame="<<U8(installation.game)<<"\nexe_sha256="<<Hash(exe)<<"\nxex_sha256="<<guest_hash<<"\ngpu_plugin_requested=native\nreadback_resolve=full\n";for(auto& a:args)manifest<<std::quoted(a)<<'\n';
   for(auto& f:fs::directory_iterator(bundle))if(f.is_regular_file()&&(f.path().extension()==".dll"||f.path().extension()==".so"))manifest<<U8(f.path().filename())<<'='<<Hash(f.path())<<'\n';manifest.close();}
 #ifdef _WIN32
   // v70: exact on-demand resolve readback (about 60 FPS in fight; FULL waited and ran at 30).

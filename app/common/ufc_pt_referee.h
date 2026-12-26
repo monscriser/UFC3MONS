@@ -18,14 +18,23 @@
 namespace ufc {
 inline void MountRebornPtRefereeLabel(rex::Runtime* runtime, const std::filesystem::path& game) {
   namespace data = ufc_pt_referee_data;
-  for (const auto& file : data::kFiles) {
+  const char* names[] = {"pmov_ppv.pac", "pmov_ppv_pre.pac", "pmov_ufn.pac", "pmov_ufn_pre.pac",
+                         "214.pac", "218.pac", "614.pac", "618.pac"};
+  for (const char* name : names) {
     try {
-      const auto source = game / "DAT/hud" / file.name;
-      if (!std::filesystem::is_regular_file(source) || ufc::Hash(source) != file.source) {
-        REXLOG_WARN("[ufc-pt-referee] file={} applied=false reason=unrecognized_source preserving=true", file.name);
+      const auto source = game / "DAT/hud" / name;
+      if (!std::filesystem::is_regular_file(source)) continue;
+      const auto src_hash = ufc::Hash(source);
+      const data::File* matched = nullptr;
+      for (const auto& f : data::kFiles) {
+        if (std::string_view(f.name) == name && src_hash == f.source) { matched = &f; break; }
+      }
+      if (!matched) {
+        REXLOG_WARN("[ufc-pt-referee] file={} applied=false reason=unrecognized_source preserving=true", name);
         continue;
       }
-      const auto target = ufc::Storage(game) / "compatibility/referee-pt-v1" / file.name;
+      const auto& file = *matched;
+      const auto target = ufc::Storage(game) / "compatibility/referee-pt-v1" / (std::string(file.target) + ".pac");
       if (!std::filesystem::exists(target)) {
         std::ifstream in(source, std::ios::binary);
         std::string bytes((std::istreambuf_iterator<char>(in)), {});
@@ -50,7 +59,7 @@ inline void MountRebornPtRefereeLabel(rex::Runtime* runtime, const std::filesyst
       const bool ok = entry && entry->OverrideReadOnlyFile(target);
       REXLOG_INFO("[ufc-pt-referee] file={} applied={}", file.name, ok);
     } catch (const std::exception& e) {
-      REXLOG_ERROR("[ufc-pt-referee] file={} applied=false reason=exception error={}", file.name, e.what());
+      REXLOG_ERROR("[ufc-pt-referee] file={} applied=false reason=exception error={}", name, e.what());
     }
   }
 }

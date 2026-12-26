@@ -134,7 +134,11 @@ class Ufc3App : public rex::ReXApp {
     paths.config_path=root/"config"/(rex::cvar::GetFlagByName("gpu_plugin")=="native"?"ufc3-native.toml":"ufc3.toml");
     std::filesystem::create_directories(root/"config");
   }
-  void OnPostLoadXexImage() override {ApplyUfcOfflineMemory(runtime()->memory());MountUfcLocalizedNames(runtime(),std::filesystem::u8path(rex::cvar::GetFlagByName("game_data_root")));}
+  void OnPostLoadXexImage() override {
+    const auto game=std::filesystem::u8path(rex::cvar::GetFlagByName("game_data_root"));
+    if(ufc::Hash(game/"default.xex")!=ufc::Reborn12SHA) ApplyUfcOfflineMemory(runtime()->memory());
+    MountUfcLocalizedNames(runtime(),game);
+  }
   // EXP-023: effective options of the Reborn Xenia reference
   // (xenia-offline.config.toml + 5451087D.config.toml) that change what is drawn
   // or executed. Without gpu_allow_invalid_fetch_constants the SDK skips textures.

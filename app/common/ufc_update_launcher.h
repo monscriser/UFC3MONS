@@ -3,6 +3,9 @@
 #include "ufc_session.h"
 
 namespace ufc {
+#ifndef _WIN32
+inline std::vector<std::string> CleanLinuxEnv(bool strip_ld_preload = true);
+#endif
 // confirmed: the player said yes in the launcher, which then closes; the updater waits for it and opens the new one.
 inline void OpenUpdater(const fs::path& bundle, const fs::path& game, const char* version, const char* operation,
                         bool confirmed = false) {
@@ -39,6 +42,10 @@ inline void OpenUpdater(const fs::path& bundle, const fs::path& game, const char
   CloseHandle(process.hThread);
   CloseHandle(process.hProcess);
 #else
+  auto clean = CleanLinuxEnv();
+  std::vector<char*> env;
+  for (auto& entry : clean) env.push_back(entry.data());
+  env.push_back(nullptr);
   for (const auto& [terminal, option] : {std::pair{"x-terminal-emulator", "-e"},
                                           std::pair{"konsole", "-e"}, std::pair{"gnome-terminal", "--"}}) {
     std::vector<std::string> command{terminal, option, "python3"};
@@ -47,7 +54,7 @@ inline void OpenUpdater(const fs::path& bundle, const fs::path& game, const char
     for (auto& argument : command) argv.push_back(argument.data());
     argv.push_back(nullptr);
     pid_t child = -1;
-    if (posix_spawnp(&child, terminal, nullptr, nullptr, argv.data(), environ) == 0) {
+    if (posix_spawnp(&child, terminal, nullptr, nullptr, argv.data(), env.data()) == 0) {
       std::thread([child] { int status; while (waitpid(child, &status, 0) < 0 && errno == EINTR) {} }).detach();
       return;
     }
@@ -56,8 +63,8 @@ inline void OpenUpdater(const fs::path& bundle, const fs::path& game, const char
 #endif
 }
 #ifndef _WIN32
-// Environment without what the running AppImage set for its own mount (safe for system python3 and relaunch).
-inline std::vector<std::string> CleanLinuxEnv() {
+// Environment without what the running AppImage or Steam overlay set (safe for system python3 and relaunch).
+inline std::vector<std::string> CleanLinuxEnv(bool strip_ld_preload) {
  const std::string mount = std::getenv("APPDIR") ? std::getenv("APPDIR") : "";
  std::vector<std::string> keep;
  for (char** e = environ; *e; ++e) {
@@ -65,7 +72,9 @@ inline std::vector<std::string> CleanLinuxEnv() {
   const auto eq = entry.find('=');
   if (eq == std::string::npos) continue;
   const auto key = entry.substr(0, eq);
-  if (key == "APPDIR" || key == "APPIMAGE" || key == "ARGV0" || key == "OWD") continue;
+  if (key == "APPDIR" || key == "APPIMAGE" || key == "ARGV0" || key == "OWD" ||
+      key == "PYTHONHOME" || key == "PYTHONPATH") continue;
+  if (strip_ld_preload && key == "LD_PRELOAD") continue;
   if (key == "LD_LIBRARY_PATH" || key == "VK_ADD_LAYER_PATH" || key == "VK_INSTANCE_LAYERS") {
    std::string out;
    std::istringstream parts(entry.substr(eq + 1));

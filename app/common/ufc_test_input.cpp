@@ -1,5 +1,6 @@
 #include "ufc3_init.h"
 #include <rex/cvar.h>
+#include <rex/hook.h>
 #include <rex/input/input.h>
 #include <rex/logging.h>
 #include <rex/system/kernel_state.h>
@@ -34,6 +35,51 @@ void ShadowCaptureTick(){
 REXCVAR_DEFINE_STRING(ufc_test_input_file, "", "Tests", "Isolated functional test controller file");
 REXCVAR_DEFINE_BOOL(ufc_test_input_trace, false, "Tests", "Log each game pad read around test pad commands");
 REXCVAR_DEFINE_BOOL(ufc_switch_controller, false, "Input", "Nintendo Switch controller: A (right) confirms and B (below) goes back in menus");
+REXCVAR_DEFINE_BOOL(ufc_controller_vibration, true, "Input", "Enable controller vibration (disable to prevent controller input delay)");
+REXCVAR_DEFINE_BOOL(ufc_skip_intro, false, "Cheats", "Skip intro videos and land directly on the Press Start screen");
+namespace {
+std::atomic<bool> g_skip_intro_video_seen{false};
+std::atomic<bool> g_skip_intro_titlescreen_seen{false};
+}  // namespace
+void UfcSkipIntroNoteOpen(const std::string& lower) {
+  if (!REXCVAR_GET(ufc_skip_intro)) return;
+  if (lower.find("titlescreen.pac") != std::string::npos) {
+    if (!g_skip_intro_titlescreen_seen.exchange(true, std::memory_order_relaxed)) {
+      REXLOG_INFO("[ufc-skip-intro] titlescreen.pac opened; stopping intro skip");
+    }
+    return;
+  }
+  if (!g_skip_intro_titlescreen_seen.load(std::memory_order_relaxed) &&
+      (lower.find("logo_mov.bik") != std::string::npos || lower.find("ufc_op.wmv") != std::string::npos)) {
+    if (!g_skip_intro_video_seen.exchange(true, std::memory_order_relaxed)) {
+      REXLOG_INFO("[ufc-skip-intro] intro video opened ({}); pulsing START until titlescreen", lower);
+    }
+  }
+}
+extern "C" void __imp__sub_823C4208(PPCContext&,uint8_t*);
+// GitHub #45: allow disabling controller vibration in launcher and F1 menu.
+// When disabled, send one zeroed vibration packet to stop any active rumble and then return ERROR_SUCCESS immediately
+// without touching the host controller driver (eliminating rumble-induced input delay).
+REX_HOOK_RAW(sub_823C4208){
+ static std::atomic<uint8_t> active_mask{0};
+ const uint32_t user=ctx.r3.u32;
+ if(REXCVAR_GET(ufc_controller_vibration)){
+  if(user<4u)active_mask.fetch_or(uint8_t(1u<<user),std::memory_order_relaxed);
+  __imp__sub_823C4208(ctx,base);
+  return;
+ }
+ if(user<4u&&(active_mask.fetch_and(uint8_t(~(1u<<user)),std::memory_order_relaxed)&(1u<<user))){
+  const uint32_t ptr=ctx.r4.u32;
+  if(ptr>=0x40000000u&&ptr<=0xFFFFFFF8u){
+   const uint32_t saved=REX_LOAD_U32(ptr);
+   REX_STORE_U32(ptr,0u);
+   __imp__sub_823C4208(ctx,base);
+   REX_STORE_U32(ptr,saved);
+   return;
+  }
+ }
+ ctx.r3.u64=0;  // ERROR_SUCCESS
+}
 extern "C" void __real___imp__XamInputGetState(PPCContext&,uint8_t*);
 extern "C" void sub_827D6650(PPCContext&,uint8_t*);
 extern "C" void sub_827D66F0(PPCContext&,uint8_t*);
@@ -158,6 +204,22 @@ extern "C" void __wrap___imp__XamInputGetState(PPCContext& ctx,uint8_t* base) {
   if(watching){std::lock_guard motion_lock(mouse_motion_mutex);dx=mouse_motion_x;dy=mouse_motion_y;mouse_motion_x=mouse_motion_y=0;}
   stick.Apply(x,y,dx,dy,std::atof(rex::cvar::GetFlagByName("mnk_sensitivity").c_str()),std::chrono::steady_clock::now());
   raw[0]=__builtin_bswap16(uint16_t(x));raw[1]=__builtin_bswap16(uint16_t(y));std::memcpy(base+ptr+12,raw,4);
+ }
+ if(REXCVAR_GET(ufc_skip_intro)&&user==0&&ptr&&!quit_suppressed&&((flags&0xff)==0||(flags&1)!=0)&&
+    g_skip_intro_video_seen.load(std::memory_order_relaxed)&&!g_skip_intro_titlescreen_seen.load(std::memory_order_relaxed)){
+  using Clock=std::chrono::steady_clock;
+  static const auto t0=Clock::now();
+  static uint32_t skip_pkt=100;
+  static bool prev_pressed=false;
+  const auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-t0).count();
+  const bool pressed=((ms/120)%2)==0;
+  if(pressed!=prev_pressed){prev_pressed=pressed;++skip_pkt;}
+  rex::input::X_INPUT_STATE state{};
+  state.packet_number=skip_pkt;
+  state.gamepad.buttons=pressed?0x0010u:0u;  // XINPUT_GAMEPAD_START
+  std::memcpy(base+ptr,&state,sizeof(state));
+  ctx.r3.u64=0;
+  return;
  }
  static const auto file=REXCVAR_GET(ufc_test_input_file);
  if(file.empty()||user!=0||!ptr||((flags&0xff)&&(flags&1)==0))return;

@@ -45,8 +45,13 @@ STRIP = "/root/ht/llvm-mingw/bin/llvm-strip"
 # 1.15.1 (issue #43): the same runtime with "Too few processor cores" logged once (runtime-control.py --input-lock
 # --cores-once) and a guard for null guest calls (--null-call); folder runtime-control-input-lock-1151b.
 RUNTIMES = {
-    "windows": "2df5481b890fd692e6045a9f815e1921001768a7ee84f88f9cc3ba9fd2dab3ac",
-    "linux": "b478fec5a55d56f790d4fbceebb0f416aa8e88ca26e08c03223dfb13b798fa8b",
+    "windows": {
+        "2df5481b890fd692e6045a9f815e1921001768a7ee84f88f9cc3ba9fd2dab3ac",  # unstripped 1.15.1b
+        "19296bfae7251673dbf4b35cc1dd4fb28bc785fd498065935ea137d539f9bc74",  # stripped+checksummed 1.15.2 shipped
+    },
+    "linux": {
+        "b478fec5a55d56f790d4fbceebb0f416aa8e88ca26e08c03223dfb13b798fa8b",
+    },
 }
 APPIMAGE_RUNTIME = 944632  # bytes before the squashfs of the 1.9 AppImage
 
@@ -55,7 +60,7 @@ def check_runtime(path: Path, platform: str) -> None:
     if not path.is_file():
         sys.exit(f"missing: {path}")
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    if digest != RUNTIMES[platform]:
+    if digest not in RUNTIMES[platform]:
         sys.exit(f"{path} is not the {platform} runtime with the input fix (SHA-256 {digest}): see RUNTIMES")
 
 
@@ -73,6 +78,9 @@ def contents(args, windows: bool) -> dict[str, Path]:
         # StandardGameBinary): the updaters of 1.15 and 1.15.1 refuse a program they do not know directly in data/.
         ("ui/ufc3-launcher-l1-standard.exe" if windows else "ufc3-launcher-l1-standard"): args.reborn_standard,
         ("ui/ufc3-original-v48-standard.exe" if windows else "ufc3-original-v48-standard"): args.original_standard,
+        # 1.16: Reborn 1.2 PGO and STANDARD executables.
+        **({"ufc3-reborn12" + (".exe" if windows else ""): args.reborn12} if args.reborn12 else {}),
+        **({("ui/ufc3-reborn12-standard.exe" if windows else "ufc3-reborn12-standard"): args.reborn12_standard} if args.reborn12_standard else {}),
         "shaders/native/5451087D.pipelines": REPO / "bancada/catalogo-pipelines/native/5451087D.pipelines",
         "licenses/NativeXRenderer.txt": RENDERER / "LICENSE",
         "licenses/NativeXRenderer-notices.md": RENDERER / "THIRD_PARTY_NOTICES.md",
@@ -138,6 +146,8 @@ def main() -> None:
     parser.add_argument("--vendors", type=Path)
     parser.add_argument("--reborn-avx2", type=Path)
     parser.add_argument("--original-avx2", type=Path)
+    parser.add_argument("--reborn12", type=Path)
+    parser.add_argument("--reborn12-standard", type=Path)
     parser.add_argument("--python-zip", type=Path)
     parser.add_argument("--python-sha256")
     args = parser.parse_args()
@@ -185,11 +195,15 @@ def main() -> None:
             shutil.copyfile(stage.APP_SOURCE / "ufc_update.py", root / "usr/bin/data/ufc_update.py")
             copy_into(root / "usr/bin/data", files)
             drop_legacy(root / "usr/bin/data")
-            for name in ("ufc3-launcher-l1", "ufc3-original-v48", "ufc3-launcher-l1-standard", "ufc3-original-v48-standard"):
-                (root / "usr/bin/data" / name).chmod(0o755)
+            for name in ("ufc3-launcher-l1", "ufc3-original-v48", "ufc3-launcher-l1-standard", "ufc3-original-v48-standard",
+                         "ufc3-reborn12", "ufc3-reborn12-standard"):
+                target_bin = root / "usr/bin/data" / name
+                if target_bin.is_file():
+                    target_bin.chmod(0o755)
             stage.prepare("linux", root)
             image = Path(work) / "image.squashfs"
-            subprocess.run(["mksquashfs", root, image, "-noappend", "-all-root", "-comp", "zstd", "-no-progress"],
+            subprocess.run(["mksquashfs", root, image, "-noappend", "-all-root", "-b", "262144",
+                            "-comp", "zstd", "-Xcompression-level", "3", "-no-progress"],
                            check=True, stdout=subprocess.DEVNULL)
             with args.baseline.open("rb") as head, image.open("rb") as body, args.output.open("xb") as output:
                 output.write(head.read(APPIMAGE_RUNTIME))

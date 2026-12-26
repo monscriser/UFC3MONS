@@ -1,6 +1,6 @@
 # UFC UNDISPUTED 3 - UFC3MONS RECOMP
 
-<!-- UFC3MONS 1.15.2 -->
+<!-- UFC3MONS 1.16 -->
 
 [English](README.md) · **Português (Brasil)** · [Español](README.es.md)
 
@@ -12,6 +12,10 @@
 O **UFC3MONS** é um projeto experimental e não oficial que roda o UFC Undisputed 3 nativamente no PC, no Windows e no Linux. Usa
 recompilação estática com o ReXGlue e, desde a 1.13, um renderizador Vulkan nativo (baseado no NativeXRenderer) por padrão.
 
+> **A versão 1.16** saiu: **suporte experimental ao UFC Undisputed Reborn 1.2** (todas as 8 organizações, detecção automática de
+> edição, tradução PT-BR, builds PGO e STANDARD), correções de pele e retratos de CAF, opção de vibração do controle (#45),
+> pular introdução, atualizador Linux (AppImage) corrigido e Pack de Texturas HD v6.
+>
 > **A versão 1.15.2** saiu: escolha entre duas versões do jogo no launcher (PGO ou STANDARD), e o calção não aparece mais por
 > cima da camisa depois da luta no Reborn e no Original. O Vulkan Legacy saiu do launcher.
 >
@@ -137,6 +141,7 @@ Se faltar alguma instrução necessária no processador, o launcher avisa antes 
 1.15 ── ultrawide e outras proporções (experimental) · títulos na Carreira · Pacote HD v5 · modo portátil · atualizador silencioso no Windows
 1.15.1 ── correções: Reborn fechando no começo da luta · mouse no menu F1 · HUD e menus em outras proporções · R3 na Carreira
 1.15.2 ── PGO ou STANDARD no launcher · camisas depois da luta no Reborn e no Original · Vulkan Legacy retirado
+1.16   ── suporte ao Reborn 1.2 (experimental) · correções de pele e retratos de CAF · vibração (#45) · pular intro · atualizador Linux · Pack HD v6
 ```
 
 A 1.10, a 1.11 e a 1.12 foram internas e saem juntas como 1.13. As notas detalhadas com as medições, e o histórico desde as

@@ -62,6 +62,23 @@ bool ApplyModOverride(rex::Runtime* runtime, const std::string& rel_slash, const
                       std::set<std::string>& applied_keys, unsigned& loaded, unsigned& failed) {
   const std::string lower_key = LowerStr(rel_slash);
   if (applied_keys.count(lower_key)) return false;
+  if (lower_key == "default.xex" || lower_key.ends_with("/default.xex")) {
+    ++failed;
+    REXLOG_WARN("[ufc-mods] refused executable override: {}", rel_slash);
+    return false;
+  }
+  std::error_code ec;
+  const auto fsize = std::filesystem::file_size(host_file, ec);
+  if (ec || fsize == 0) {
+    ++failed;
+    REXLOG_WARN("[ufc-mods] skipped empty/unreadable mod file: {}", rel_slash);
+    return false;
+  }
+  if ((lower_key.ends_with(".pac") || lower_key.ends_with(".mpc")) && fsize < 16) {
+    ++failed;
+    REXLOG_WARN("[ufc-mods] skipped truncated archive mod ({} bytes): {}", fsize, rel_slash);
+    return false;
+  }
   std::string guest = "game:\\" + rel_slash;
   std::replace(guest.begin(), guest.end(), '/', '\\');
   auto* entry = dynamic_cast<rex::filesystem::HostPathEntry*>(runtime->file_system()->ResolvePath(guest));

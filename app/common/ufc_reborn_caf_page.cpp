@@ -88,6 +88,12 @@ REX_HOOK_RAW(sub_8367F500) {
 // r18 = list holder, r11 = page to step from (copied to r24, compared after the step to
 // decide whether to refresh).
 REX_HOOK_RAW(sub_829A9620) {
+  // Reborn 1.2 (pass10) has its own native R1/L1 page handler at 0x8367F000 (b 0x83679e00 = 0x4BFFAE00).
+  // Keep 100% parity with Xenia Reborn Client on 1.2; only apply the 1.1 CAF-page cycle workaround on 1.1.
+  if (REX_LOAD_U32(0x8367F000u) == 0x4BFFAE00u) {
+    __imp__sub_829A9620(ctx, base);
+    return;
+  }
   const uint32_t side_obj = ctx.r30.u32;
   const uint32_t side = ctx.r22.u32 ? 1 : 0;
   const uint32_t mask = ctx.r21.u32;

@@ -190,3 +190,143 @@ REX_HOOK_RAW(sub_82374768) {
  }
  __imp__sub_82374768(ctx,base);
 }
+
+// Reborn 1.2 (and high-usage CAF/stage loads across all editions):
+// sub_82284EB8 allocates from a ranged physical pool [min, max] via XPhysicalAllocEx
+// (sub_823C7638). When the pool is full and the kernel's ranged fallback returns a
+// physical address below `min`, sub_82284EB8 explicitly frees it and returns NULL,
+// causing callers (sub_8225F778 memset, sub_82794378 DXT compression, CAF texture save)
+// to crash or produce black skin textures. When the original call returns NULL, retry
+// directly across the full physical heap; sub_82285130/sub_82285088 safely frees any
+// physical pointer via pool 0's lock + XPhysicalFree.
+REXCVAR_DEFINE_BOOL(ufc_phys_alloc_fallback,true,"UFC","Retry failed ranged physical pool allocations anywhere in physical memory");
+extern "C" void __imp__sub_82284EB8(PPCContext&,uint8_t*);
+extern "C" void __imp__sub_82284480(PPCContext&,uint8_t*);
+extern "C" void __imp__sub_823C7638(PPCContext&,uint8_t*);
+extern "C" void __imp__sub_823C76A8(PPCContext&,uint8_t*);
+extern "C" void __imp__sub_823C7928(PPCContext&,uint8_t*);
+extern "C" void __imp__sub_82EFCA20(PPCContext&,uint8_t*);
+REX_HOOK_RAW(sub_82284EB8){
+ const uint32_t size=ctx.r3.u32,flags=ctx.r4.u32;
+ const PPCContext entry=ctx;
+ __imp__sub_82284EB8(ctx,base);
+ if(ctx.r3.u32!=0||size==0||!REXCVAR_GET(ufc_phys_alloc_fallback))return;
+ PPCContext call=entry;
+ call.r3.u64=flags;
+ __imp__sub_82284480(call,base);
+ const uint32_t align=call.r3.u32;
+ const uint32_t protect=REX_LOAD_U32(0x8326EE2Cu+((flags>>26)&0xCu));
+ call=entry;
+ call.r3.u64=size;
+ call.r4.u64=0;
+ call.r5.u64=0x1FFFFFFFu;
+ call.r6.u64=align;
+ call.r7.u64=protect;
+ __imp__sub_823C7638(call,base);
+ const uint32_t ptr=call.r3.u32;
+ if(!ptr){
+  REXLOG_ERROR("[ufc-phys-alloc-fallback] FAILED size=0x{:X} flags=0x{:08X} align=0x{:X}",size,flags,align);
+  return;
+ }
+ if(flags&0x40000000u){
+  PPCContext sz=entry;
+  sz.r3.u64=ptr;
+  __imp__sub_823C76A8(sz,base);
+  const uint32_t actual=sz.r3.u32;
+  PPCContext zero=entry;
+  zero.r3.u64=ptr;
+  zero.r4.u64=0;
+  zero.r5.u64=actual;
+  if(((flags>>28)&0x3u)==1u)__imp__sub_82EFCA20(zero,base);
+  else __imp__sub_823C7928(zero,base);
+ }
+ static std::atomic<uint32_t> count{0};
+ const uint32_t n=++count;
+ if(n<=32||(n&63)==0){
+  REXLOG_WARN("[ufc-phys-alloc-fallback] n={} ptr=0x{:08X} size=0x{:X} flags=0x{:08X} align=0x{:X}",n,ptr,size,flags,align);
+ }
+ ctx.r3.u64=ptr;
+}
+
+// Reborn 1.2 (UFC / high-memory arenas): sub_8279CF88(size, pool) allocates large fight buffers
+// (e.g. 12 MB replay buffer in sub_82CDCE98) and callers memset(r3, 0, size) without a null check.
+// When the fixed guest pool is exhausted, fall back to XPhysicalAllocEx across the full physical heap.
+extern "C" void __imp__sub_8279CF88(PPCContext&,uint8_t*);
+REX_HOOK_RAW(sub_8279CF88){
+ const uint32_t size=ctx.r3.u32,pool=ctx.r4.u32;
+ const PPCContext entry=ctx;
+ __imp__sub_8279CF88(ctx,base);
+ if(ctx.r3.u32!=0||size==0||!REXCVAR_GET(ufc_phys_alloc_fallback))return;
+ PPCContext call=entry;
+ call.r3.u64=size;
+ call.r4.u64=0;
+ call.r5.u64=0x1FFFFFFFu;
+ call.r6.u64=0x10000u;
+ call.r7.u64=0x4u;  // PAGE_READWRITE
+ __imp__sub_823C7638(call,base);
+ if(call.r3.u32){
+  REXLOG_WARN("[ufc-phys-alloc-fallback] sub_8279CF88 pool={} size=0x{:X} -> 0x{:08X}",pool,size,call.r3.u32);
+  ctx.r3.u64=call.r3.u32;
+ }else{
+  REXLOG_ERROR("[ufc-phys-alloc-fallback] sub_8279CF88 FAILED pool={} size=0x{:X}",pool,size);
+ }
+}
+
+// Reborn 1.2 (e.g. WBC Boxing / new modes after long sessions or CAF loads):
+// sub_82D13B28 writes state words (6, 7) to *(r3 + 292) without null-checking the pointer.
+// Guard against a null pointer there so fight intro transitions never crash on write to 0x0.
+REXCVAR_DEFINE_BOOL(ufc_fight_intro_null_guard,true,"UFC","Guard null pointer writes in sub_82D13B28 during fight intro");
+extern "C" void __imp__sub_82D13B28(PPCContext&,uint8_t*);
+REX_HOOK_RAW(sub_82D13B28){
+ if(REXCVAR_GET(ufc_fight_intro_null_guard)&&ctx.r3.u32>=0x40000000u&&ctx.r3.u32<=0xFFFFFE00u){
+  const uint32_t slot=REX_LOAD_U32(ctx.r3.u32+292u);
+  if(slot==0u){
+   REXLOG_WARN("[ufc-fight-intro-guard] sub_82D13B28 skipped null ptr at r3+292 (r3=0x{:08X} lr=0x{:08X})",ctx.r3.u32,uint32_t(ctx.lr));
+   return;
+  }
+ }
+ __imp__sub_82D13B28(ctx,base);
+}
+
+// Reborn 1.2 (new promotions e.g. IBJJF): sub_82B38778 / sub_82C40FA8 (commentary init) can be called
+// with r3=0xFFFFFFFF or with *(0x833DFA84) == 0 (no commentary object for this discipline), crashing on
+// lwz r11, 80(r3) or lwz r3, 72(0) -> target 0x100000048.
+extern "C" void __imp__sub_82B38778(PPCContext&,uint8_t*);
+extern "C" void __imp__sub_82C40FA8(PPCContext&,uint8_t*);
+extern "C" void __imp__sub_827D7440(PPCContext&,uint8_t*);
+REX_HOOK_RAW(sub_82B38778){
+ if(REXCVAR_GET(ufc_fight_intro_null_guard)){
+  const uint32_t self=ctx.r3.u32;
+  const uint32_t audio_mgr=REX_LOAD_U32(0x833DFA84u);
+  if(self<0x40000000u||self>0xFFFFFE00u||audio_mgr<0x40000000u||audio_mgr>0xFFFFFE00u){
+   REXLOG_WARN("[ufc-fight-intro-guard] sub_82B38778 skipped invalid ptr r3=0x{:08X} audio_mgr=0x{:08X} lr=0x{:08X}",self,audio_mgr,uint32_t(ctx.lr));
+   return;
+  }
+  // Execute the 3 (sub_82C40FA8, sub_827D7440) pairs with per-step null checks on *(0x833DFA84).
+  static constexpr uint32_t kIds[3]={0xFA836EA2u,0x71DBE034u,0xA5F1B81Fu};
+  for(int i=0;i<3;++i){
+   PPCContext c1=ctx;
+   c1.r3.u64=self;
+   __imp__sub_82C40FA8(c1,base);
+   const uint32_t mgr=REX_LOAD_U32(0x833DFA84u);
+   if(mgr<0x40000000u||mgr>0xFFFFFE00u){
+    REXLOG_WARN("[ufc-fight-intro-guard] sub_82B38778 step={} skipped null audio_mgr=0x{:08X}",i,mgr);
+    return;
+   }
+   PPCContext c2=ctx;
+   c2.r3.u64=REX_LOAD_U32(mgr+72u);
+   c2.r4.u64=kIds[i];
+   c2.r5.u64=0;
+   __imp__sub_827D7440(c2,base);
+  }
+  return;
+ }
+ __imp__sub_82B38778(ctx,base);
+}
+REX_HOOK_RAW(sub_82C40FA8){
+ if(REXCVAR_GET(ufc_fight_intro_null_guard)&&(ctx.r3.u32<0x40000000u||ctx.r3.u32>0xFFFFFE00u)){
+  REXLOG_WARN("[ufc-fight-intro-guard] sub_82C40FA8 skipped invalid ptr r3=0x{:08X} lr=0x{:08X}",ctx.r3.u32,uint32_t(ctx.lr));
+  return;
+ }
+ __imp__sub_82C40FA8(ctx,base);
+}

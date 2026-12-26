@@ -288,7 +288,7 @@ class Launcher final:public rex::ui::ImGuiDialog{
  bool trophy_read_failed_=false;
  int original_source_=1;
  int picking_source_=-1;
- std::array<fs::path,3> source_paths_{};bool original_=false,prepared_=false;std::future<fs::path> preparation_;std::atomic<uint64_t> prepared_bytes_{0},total_bytes_{0};
+ std::array<fs::path,3> source_paths_{};bool original_=false,reborn12_=false,prepared_=false;std::future<fs::path> preparation_;std::atomic<uint64_t> prepared_bytes_{0},total_bytes_{0};
  bool Preparing()const{return preparation_.valid();}
  // Optional DLC, installed separately into the selected source's content folder.
  std::shared_ptr<FolderResult> dlc_picker_=std::make_shared<FolderResult>();std::future<dlc::Report> dlc_job_;dlc::Progress dlc_progress_;std::vector<dlc::Installed> dlcs_;std::vector<std::string> dlc_missing_;
@@ -344,8 +344,8 @@ class Launcher final:public rex::ui::ImGuiDialog{
    p=ResolveStoredPath(U8(p),base);
   }
   if(source_index_!=2&&fs::is_regular_file(p)){if(p.filename()!="default.xex")throw std::runtime_error(L("Escolha default.xex.","Choose default.xex.","Elige default.xex."));p=p.parent_path();}
-  if(source_index_==2){auto value=IsoInstallation(p);Register(value);installation_=value;original_=true;settings_.Load(value.game);CopySettings();saved_=settings_.Text();source_paths_[2]=p;prepared_=Missing().empty();RefreshDlc();status_.Set([&]{return std::string(std::string(L("ISO reconhecida. O jogo lê o arquivo direto. Saves e configurações ficam em ","ISO recognized. The game reads the file directly. Saves and settings are in ","ISO reconocida. El juego lee el archivo directamente. Partidas y ajustes quedan en "))+U8(value.game));});}
-  else{auto hash=Hash(p/"default.xex");if(hash!=(source_index_==0?GuestSHA:OriginalSHA))throw std::runtime_error(L("O executável não corresponde à fonte escolhida.","Executable does not match the selected source.","El ejecutable no corresponde a la fuente elegida."));UseFolder(p);source_paths_[source_index_]=p;prepared_=Missing().empty();}
+  if(source_index_==2){auto value=IsoInstallation(p);Register(value);installation_=value;original_=true;reborn12_=false;settings_.Load(value.game);CopySettings();saved_=settings_.Text();source_paths_[2]=p;prepared_=Missing().empty();RefreshDlc();status_.Set([&]{return std::string(std::string(L("ISO reconhecida. O jogo lê o arquivo direto. Saves e configurações ficam em ","ISO recognized. The game reads the file directly. Saves and settings are in ","ISO reconocida. El juego lee el archivo directamente. Partidas y ajustes quedan en "))+U8(value.game));});}
+  else{auto hash=Hash(p/"default.xex");if(source_index_==0?!IsRebornHash(hash):hash!=OriginalSHA)throw std::runtime_error(L("O executável não corresponde à fonte escolhida.","Executable does not match the selected source.","El ejecutable no corresponde a la fuente elegida."));UseFolder(p);source_paths_[source_index_]=p;prepared_=Missing().empty();}
   std::snprintf(directory_.data(),directory_.size(),"%s",U8(source_paths_[source_index_]).c_str());RememberSource();
   // P14.6: no "Prepare files" button any more; the folders are created as soon as the source is located.
   if(Ready(installation_))Prepare();
@@ -354,7 +354,12 @@ class Launcher final:public rex::ui::ImGuiDialog{
  std::vector<fs::path> profiles_;
  void CopySettings(){for(size_t i=0;i<binds_.size();++i)std::snprintf(binds_[i].data(),binds_[i].size(),"%s",settings_.binds[i].c_str());}
  void SyncBinds(){for(size_t i=0;i<binds_.size();++i)settings_.binds[i]=binds_[i].data();}
- void UseFolder(const fs::path& game,const fs::path& old={}){Installation value{game,old};Register(value);installation_=value;original_=Hash(game/"default.xex")==OriginalSHA;settings_.Load(game);CopySettings();saved_=settings_.Text();std::snprintf(directory_.data(),directory_.size(),"%s",U8(game).c_str());status_.Set([&]{return std::string(L("Instalação reconhecida. Seus saves e cache ficam na pasta do jogo.","Installation recognized. Saves and cache stay in the game folder.","Instalación reconocida. Tus partidas y caché quedan en la carpeta del juego."));});RefreshDlc();}
+ const char* DetectedEditionLabel()const{
+  if(!Ready(installation_))return "";
+  if(original_)return "UFC Undisputed 3 Original";
+  return reborn12_?"UFC Undisputed Reborn 1.2":"UFC Undisputed Reborn 1.1";
+ }
+ void UseFolder(const fs::path& game,const fs::path& old={}){Installation value{game,old};Register(value);installation_=value;const auto hash=Hash(game/"default.xex");original_=hash==OriginalSHA;reborn12_=hash==Reborn12SHA;settings_.Load(game);CopySettings();saved_=settings_.Text();std::snprintf(directory_.data(),directory_.size(),"%s",U8(game).c_str());status_.Set([&]{return std::string(DetectedEditionLabel())+L(" reconhecido. Saves e cache isolados na pasta do jogo."," detected. Saves and cache isolated in the game folder."," detectado. Partidas y caché aislados en la carpeta del juego.");});RefreshDlc();}
  void Save(){SyncBinds();settings_.Save(installation_.game);saved_=settings_.Text();status_.Set([&]{return std::string(L("Preferências salvas.","Preferences saved.","Preferencias guardadas."));});}
  // The last guarded action failed: the footer shows the warning icon instead of the check until the next one succeeds.
  bool status_error_=false;
@@ -410,12 +415,16 @@ class Launcher final:public rex::ui::ImGuiDialog{
   }
   session_.Start(bundle_,installation_,settings_);
   status_.Set([&]{return std::string(L("Jogo iniciado.","Game started.","Juego iniciado."));});
+  if(!std::getenv("UFC_TEST_LAUNCHER_TAB")&&!std::getenv("UFC_SHADERS_THEN_EXIT")){
+   session_.Detach();
+   SDL_Event quit{};quit.type=SDL_EVENT_QUIT;SDL_PushEvent(&quit);
+  }
  }
  void ShowError(const std::exception& e){const std::string what=e.what();status_.Set([&]{return ufc::ErrorText(what,Lang());});}
  void Guard(const std::function<void()>& action){status_error_=false;try{action();}catch(const std::exception& e){ShowError(e);status_error_=true;}}
  // Check and create what the game needs before JOGAR.
  std::vector<std::string> Missing(){
-  std::vector<std::string> missing;auto exe=GameBinary(bundle_,original_);
+  std::vector<std::string> missing;auto exe=GameBinary(bundle_,original_,reborn12_);
   if(!fs::is_regular_file(exe))missing.push_back(U8(exe.filename()));
   if(!Ready(installation_))missing.push_back(L("default.xex na pasta do jogo","default.xex in the game folder","default.xex en la carpeta del juego"));
 #ifdef _WIN32
@@ -466,8 +475,9 @@ class Launcher final:public rex::ui::ImGuiDialog{
  void SourceControls(float available){
   const float gap=10;
   const float width=std::max(1.f,(available-gap)*.5f);
+  const char* reborn_lbl=(source_index_==0&&Ready(installation_)&&!original_)?(reborn12_?"Reborn 1.2":"Reborn 1.1"):"Reborn";
   ImGui::BeginDisabled(Busy()||picking_source_!=-1);
-  if(StyledButton("Reborn",ImVec2(width,38),source_index_==0)&&source_index_!=0)SwitchSource(0);
+  if(StyledButton(reborn_lbl,ImVec2(width,38),source_index_==0)&&source_index_!=0)SwitchSource(0);
   ImGui::SameLine(0,gap);
   if(StyledButton("Original",ImVec2(width,38),source_index_!=0)&&source_index_==0)SwitchSource(original_source_);
   ImGui::EndDisabled();
@@ -747,7 +757,7 @@ class Launcher final:public rex::ui::ImGuiDialog{
   // 1.15.2: PGO or STANDARD took the place of the renderer choice.
   const char* builds[]={"PGO","STANDARD"};
   std::error_code build_error;
-  const bool has_standard=fs::is_regular_file(StandardGameBinary(bundle_,original_),build_error);
+  const bool has_standard=fs::is_regular_file(StandardGameBinary(bundle_,original_,reborn12_),build_error);
   ImGui::BeginDisabled(!has_standard);
   graphics_options::Choice(L("Versão do jogo","Game version","Versión del juego"),&settings_.game_build,builds,2);
   ImGui::EndDisabled();
@@ -925,6 +935,7 @@ class Launcher final:public rex::ui::ImGuiDialog{
  }
  void Keyboard(){
   ButtonIcons();
+  graphics_options::Toggle(L("Vibração do controle","Controller vibration","Vibración del mando"),&settings_.controller_vibration);
   graphics_options::Toggle(L("Usar teclado","Use keyboard","Usar teclado"),&settings_.keyboard);
   graphics_options::Toggle(L("Mouse no analógico direito","Mouse on right stick","Ratón en el stick derecho"),&settings_.mouse);
   graphics_options::Field(L("Sensibilidade do mouse","Mouse sensitivity","Sensibilidad del ratón"),240);ImGui::SliderFloat("##sensitivity",&settings_.sensitivity,.05f,5.f,"%.2f");
@@ -961,6 +972,10 @@ class Launcher final:public rex::ui::ImGuiDialog{
  }
  void Cheats(){
   BeginCard("CheatsCard",ImVec2(0,0));
+  CardTitle(L("Geral","General","General"),nullptr);
+  graphics_options::Toggle(L("Pular vídeos de introdução (ir direto para a tela de Start)","Skip intro videos (go straight to Press Start)","Saltar videos de introducción (ir directo a la pantalla de Start)"),&settings_.skip_intro);
+  Muted(L("Pula automaticamente os vídeos de abertura ao iniciar o jogo e cai direto na tela de apertar Start.","Automatically skips the opening videos on boot and lands straight on the Press Start screen.","Salta automáticamente los videos de apertura al iniciar el juego y va directo a la pantalla de pulsar Start."));
+  ImGui::Spacing();
   CardTitle(L("Carreira","Career","Carrera"),nullptr);
   graphics_options::Toggle(L("Recompensa completa no treino automático","Full Training Rewards (Auto Mode)","Recompensa completa en el entrenamiento automático"),&settings_.full_training_rewards);
   Muted(L("O treino em AUTO rende o mesmo que tirar 4 estrelas no treino manual.","Training on AUTO pays the same as earning 4 stars in manual training.","Entrenar en AUTO da lo mismo que sacar 4 estrellas en el entrenamiento manual."));
@@ -1143,8 +1158,8 @@ class Launcher final:public rex::ui::ImGuiDialog{
 #endif
           <<"\ncpu="<<cpu.brand<<"\nram_mib="<<(ram>0?std::to_string(ram):diagnostic::Unavailable)
           <<'\n'<<diagnostic::DescribeVulkan()
-          <<"edition="<<(installation_.game.empty()?"unavailable":(original_?"original":"reborn"))
-          <<"\nselected_backend=native\ngame_build="<<(settings_.game_build==1?"standard":"pgo")<<"\nexecution_mode="<<(*CompatibilityReason(cpu,fs::is_regular_file(OptimizedGameBinary(bundle_,original_)))?"compatibility":"optimized_avx2")
+          <<"edition="<<(installation_.game.empty()?"unavailable":(original_?"original":(reborn12_?"reborn12":"reborn11")))
+          <<"\nselected_backend=native\ngame_build="<<(settings_.game_build==1?"standard":"pgo")<<"\nexecution_mode="<<(*CompatibilityReason(cpu,fs::is_regular_file(OptimizedGameBinary(bundle_,original_,reborn12_)))?"compatibility":"optimized_avx2")
           <<"\navx2_usable="<<cpu.avx2_usable()<<"\nselected_internal_resolution="<<internal
           <<"\nselected_output_resolution="<<output.width<<" x "<<output.height
           <<"\nfullscreen="<<settings_.native_fullscreen

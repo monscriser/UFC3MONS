@@ -29,6 +29,8 @@ namespace fs=std::filesystem;
 inline constexpr const char* Version="UFC3MONS";
 inline constexpr const char* OriginalSHA="39fb34cb7c42526469e85e2a1068a34eeddcb82abcd85e0937fc35b8b363d8e8";
 inline constexpr const char* GuestSHA="1af0740ac854705aac209405129af6917efb03276330376b93350cfb220782e1";
+inline constexpr const char* Reborn12SHA="6a8cdf67d72a81a1c8ff5548bf58e47841a8ec8a2f993187cbb6a3cfaeef22d4";
+inline bool IsRebornHash(std::string_view hash){return hash==GuestSHA||hash==Reborn12SHA;}
 inline std::string U8(const fs::path& path){auto s=path.u8string();return {reinterpret_cast<const char*>(s.data()),s.size()};}
 inline fs::path Path(const std::string& s){return fs::u8path(s);}
 inline std::string Trim(std::string s){auto a=s.find_first_not_of(" \t\r\n");if(a==std::string::npos)return {};return s.substr(a,s.find_last_not_of(" \t\r\n")-a+1);}
@@ -137,8 +139,8 @@ inline fs::path Storage(const fs::path& game){
  static thread_local std::string previous_edition;
  if(previous_edition.empty()||game!=previous_game||modified!=previous_modified){
   const auto hash=Hash(executable);
-  if(hash!=GuestSHA&&hash!=OriginalSHA)throw std::runtime_error("RecompLauncher: unsupported game executable.");
-  previous_edition=hash==OriginalSHA?"original":"reborn";
+  if(!IsRebornHash(hash)&&hash!=OriginalSHA)throw std::runtime_error("RecompLauncher: unsupported game executable.");
+  previous_edition=hash==OriginalSHA?"original":hash==Reborn12SHA?"reborn12":"reborn";
   previous_game=game;
   previous_modified=modified;
  }
@@ -240,7 +242,7 @@ inline void Register(const Installation& installation){
   AtomicText(RegistryDirectory()/"installation.txt",StorePortablePath(installation.game,base_root)+"\n");
   return;
  }
- if(!HasGame(installation.game))throw std::runtime_error("Escolha a pasta que contem default.xex.");auto guest_hash=Hash(installation.game/"default.xex");if(guest_hash!=GuestSHA&&guest_hash!=OriginalSHA)throw std::runtime_error("Este default.xex não corresponde ao UFC3 Original ou Reborn suportado.");
+ if(!HasGame(installation.game))throw std::runtime_error("Escolha a pasta que contem default.xex.");auto guest_hash=Hash(installation.game/"default.xex");if(!IsRebornHash(guest_hash)&&guest_hash!=OriginalSHA)throw std::runtime_error("Este default.xex não corresponde ao UFC3 Original ou Reborn suportado.");
  auto root=Storage(installation.game);fs::create_directories(root);
  if(!managed&&guest_hash==GuestSHA&&!installation.legacy_data.empty()&&fs::is_directory(installation.legacy_data/"user")&&!fs::exists(root/"user"))fs::copy(installation.legacy_data/"user",root/"user",fs::copy_options::recursive);
  if(!managed&&guest_hash==GuestSHA&&!installation.legacy_data.empty()&&fs::is_regular_file(installation.legacy_data/"launcher.ini")&&!fs::exists(root/"config/launcher.ini")&&!fs::exists(root/"config/legacy-v29.ini"))AtomicText(root/"config/legacy-v29.ini",ReadText(installation.legacy_data/"launcher.ini"));
@@ -278,7 +280,7 @@ inline int EffectiveGameLanguage(int preference) {
 #endif
 }
 struct Settings{
- bool fullscreen=true,fps=false,keyboard=true,mouse=true,vsync=true,write_logs=false,full_training_rewards=false,full_technique_rewards=false,max_skill_training=false,multi_skill_training=false,double_creds=false,early_submit=true,memory_watch_blocks=true,gpu_timing_diag=false,gym_layout_fix=true,performance_diag=false,diagnostics=false,async_shaders=false,fsr1=false,steady_skin_light=false,trophy_notice=true,trophy_sound=true,trophy_xbox=false;int output=0,game_language=AutomaticGameLanguage,ui_language=0,launcher_background=0,texture_filter=3,present_mode=0;float sensitivity=1.f;
+ bool fullscreen=true,fps=false,keyboard=true,mouse=true,controller_vibration=true,vsync=true,write_logs=false,full_training_rewards=false,full_technique_rewards=false,max_skill_training=false,multi_skill_training=false,double_creds=false,skip_intro=false,early_submit=true,memory_watch_blocks=true,gpu_timing_diag=false,gym_layout_fix=true,performance_diag=false,diagnostics=false,async_shaders=false,fsr1=false,steady_skin_light=false,trophy_notice=true,trophy_sound=true,trophy_xbox=false;int output=0,game_language=AutomaticGameLanguage,ui_language=0,launcher_background=0,texture_filter=3,present_mode=0;float sensitivity=1.f;
  bool moved_to_native=false;  // this load replaced a saved Vulkan Legacy: tell the player once
  int game_build=0;  // 1.15.2: 0 PGO, 1 STANDARD (ufc_session.h SelectedGameBinary)
  int native_internal=1,native_present_mode=0,antialiasing=2,upscaling=0,frame_generation=0,generation_by=0,shadows=0,button_icons=0,native_aspect_ratio=1,native_aspect_width=2560,native_aspect_height=1080;
@@ -403,10 +405,11 @@ struct Settings{
   {"full_technique_rewards", &Settings::full_technique_rewards, true},
   {"max_skill_training", &Settings::max_skill_training, true},
   {"multi_skill_training", &Settings::multi_skill_training, true},
-  {"double_creds", &Settings::double_creds, true}, {"async_shaders", &Settings::async_shaders, true},
+  {"double_creds", &Settings::double_creds, true}, {"skip_intro", &Settings::skip_intro, true}, {"async_shaders", &Settings::async_shaders, true},
   {"fsr1", &Settings::fsr1, true}, {"steady_skin_light", &Settings::steady_skin_light, true},
   {"trophy_notice", &Settings::trophy_notice, true}, {"trophy_sound", &Settings::trophy_sound, true},
   {"trophy_xbox", &Settings::trophy_xbox, true},
+  {"controller_vibration", &Settings::controller_vibration, true},
   {"native_fsr1", &Settings::native_fsr1, true}, {"native_fullscreen", &Settings::native_fullscreen, true},
   {"exclusive_fullscreen", &Settings::exclusive_fullscreen, true},
   {"early_submit", &Settings::early_submit, false}, {"memory_watch_blocks", &Settings::memory_watch_blocks, false},
@@ -538,7 +541,7 @@ struct Settings{
 };
 // Cheats read by the running game (path passed as --ufc_cheats_file); one key per cheat.
 inline fs::path CheatsFile(){return RegistryDirectory()/"config/cheats.ini";}
-inline std::string CheatsText(const Settings& s){return std::string("full_training_rewards=")+(s.full_training_rewards?"1":"0")+"\nfull_technique_rewards="+(s.full_technique_rewards?"1":"0")+"\nmax_skill_training="+(s.max_skill_training?"1":"0")+"\nmulti_skill_training="+(s.multi_skill_training?"1":"0")+"\ndouble_career_creds="+(s.double_creds?"1":"0")+"\n";}
+inline std::string CheatsText(const Settings& s){return std::string("full_training_rewards=")+(s.full_training_rewards?"1":"0")+"\nfull_technique_rewards="+(s.full_technique_rewards?"1":"0")+"\nmax_skill_training="+(s.max_skill_training?"1":"0")+"\nmulti_skill_training="+(s.multi_skill_training?"1":"0")+"\ndouble_career_creds="+(s.double_creds?"1":"0")+"\nskip_intro="+(s.skip_intro?"1":"0")+"\n";}
 
 }
 

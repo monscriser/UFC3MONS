@@ -10,7 +10,7 @@
  // What the running game already follows, or never reads: a change in anything else needs a restart.
  static std::string RestartText(const std::string& text){
   static constexpr const char* live[]={"fps=","ui_language=","launcher_background=","full_training_rewards=",
-                                       "full_technique_rewards=","max_skill_training=","multi_skill_training=","double_creds=","write_logs=","trophy_notice=","trophy_sound=","trophy_xbox="};
+                                       "full_technique_rewards=","max_skill_training=","multi_skill_training=","double_creds=","skip_intro=","write_logs=","trophy_notice=","trophy_sound=","trophy_xbox=","controller_vibration="};
   std::istringstream lines(text);std::string result;
   for(std::string line;std::getline(lines,line);)
    if(std::none_of(std::begin(live),std::end(live),[&](const char* key){return line.rfind(key,0)==0;}))result+=line+'\n';
@@ -30,6 +30,7 @@
    game_icons_=settings_.button_icons;game_buttons_=button_icons::Selected(settings_);
    rex::cvar::SetFlagByName("ufc_switch_controller",game_buttons_==button_icons::Nintendo?"true":"false");
   }
+  rex::cvar::SetFlagByName("ufc_controller_vibration",settings_.controller_vibration?"true":"false");
   if(pressed&&game_icons_==button_icons::Automatic&&game_buttons_==button_icons::Keyboard)game_buttons_=button_icons::Connected(false);
   io.BackendFlags|=ImGuiBackendFlags_HasGamepad;
   for(const auto& item:keys)if((now^game_pad_)&item.mask)io.AddKeyEvent(item.key,(now&item.mask)!=0);

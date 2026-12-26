@@ -3,6 +3,8 @@
 #include "ufc_button_fonts.h"
 #include "ufc_font_accents.h"
 #include "ufc_titles.h"
+#include "ufc_pt_menu_layout.h"
+#include "ufc_reborn12_patches.h"
 #include "ufc_qa_events.h"
 #include <cstdio>
 #include <cstring>
@@ -64,10 +66,20 @@ static void MountRebornLanguageTables(rex::Runtime* runtime,const std::filesyste
  if(language==1){
   mount("career.ytx",false);
   mount("exhibition.ytx",false);
+  // New menus and moves may be absent from the stock PT table set.
+  std::set<std::string_view> extra;
+  for(const auto& table:ufc::reborn12::tables){
+   const std::string_view file=table.file;
+   if(file=="generic.ytx"||file=="on_comm.ytx"||file=="on_exhi.ytx"||file=="career.ytx")continue;
+   if(ufc::Hash(game/"DAT/ytx/EN"/table.file)==table.sha){
+    extra.insert(file);
+    mount(table.file,false);
+   }
+  }
   // Every other table with corrected texts; the ones above also carry Reborn's own labels.
   for(const auto& table:ufc::pt_texts::kTables){
    const std::string_view file=table.file;
-   if(file!="generic.ytx"&&file!="on_comm.ytx"&&file!="on_exhi.ytx"&&file!="career.ytx"&&file!="exhibition.ytx")mount(table.file,true);
+   if(!extra.contains(file)&&file!="generic.ytx"&&file!="on_comm.ytx"&&file!="on_exhi.ytx"&&file!="career.ytx"&&file!="exhibition.ytx")mount(table.file,true);
   }
  }
  if(language==1){
@@ -78,8 +90,7 @@ static void MountRebornLanguageTables(rex::Runtime* runtime,const std::filesyste
    const bool done=entry&&entry->OverrideReadOnlyFile(ufc::PrepareRebornEnglishReferee(game,entry->host_path(),file));
    REXLOG_INFO("[ufc-language] reborn EN {} presentation labels in Portuguese applied={}",file,done);
   }catch(const std::exception& e){REXLOG_WARN("[ufc-language] reborn EN {} presentation labels skipped: {}",file,e.what());}
-  // The referee card's label is a texture, not text (ufc_pt_referee.h).
-  ufc::MountRebornPtRefereeLabel(runtime,game);
+  // The referee card's label (MountRebornPtRefereeLabel) is already mounted in MountUfcLocalizedNames for both modes.
  }
  if(language==1){
   static const char16_t caption[]=u"PESO-MOSCA";
@@ -99,11 +110,14 @@ static void MountRebornLanguageTables(rex::Runtime* runtime,const std::filesyste
 void SetUfcRebornDlcPage(bool mounted);
 
 void MountUfcLocalizedNames(rex::Runtime* runtime,const std::filesystem::path& game){
+ ufc::ApplyUfcReborn12PatchMemory(runtime,game);
  MountUfcShirtAliases(runtime,game);
  SetUfcRebornDlcPage(ufc::reborn_dlc::MountRoster(runtime, game));
  MountUfcGymLayout(runtime,game);MountUfcFontAccents(runtime,game,ufc_display_units::Portuguese());MountUfcXboxButtonArt(runtime,game);MountUfcButtonFonts(runtime,game);int language=0;for(int i=0;i<6;++i)if(rex::cvar::GetFlagByName("user_language")==std::to_string(ufc::LanguageIds[i]))language=i;
  MountUfcMatchupPlate(runtime,game);MountUfcPrideBars(runtime,game);
  ufc_titles::Mount(runtime,game,language);  // 1.9: flyweight card title + translated titles (ufc_titles.h)
+ MountUfcPtMenuLayout(runtime,game,language);
+ ufc::LocalizeUfcReborn12MemoryStrings(runtime,game,language);
 
  // BETA 1.8: in Portuguese (and the other translations) the Reborn career menus flickered between Reborn's
  // own English text/font (texts built into its menus and its mod code) and the Original translation that
@@ -114,6 +128,7 @@ void MountUfcLocalizedNames(rex::Runtime* runtime,const std::filesystem::path& g
  LocalizeUfcRebornFooter(runtime,language);
  ufc_reborn_facts::Localize(runtime,language);  // 1.10: pre-fight facts in Portuguese (ufc_reborn_facts.h)
  ufc_reborn_caf_card::Prepare(runtime);  // 1.13: CAF flag and hometown on the card
+ if(language==1)ufc::MountRebornPtRefereeLabel(runtime,game);  // Apply referee card PT-BR texture in both modes
  if(language&&!REXCVAR_GET(ufc_reborn_translated_text)){MountRebornLanguageTables(runtime,game,language);REXLOG_INFO("[ufc-language] reborn text kept (selected={}, translation off)",ufc::LanguageCodes[language]);return;}
  if(!language)return;
  auto file=ufc::PrepareLocalizedNames(game,language);
@@ -124,7 +139,9 @@ void MountUfcLocalizedNames(rex::Runtime* runtime,const std::filesystem::path& g
   const auto name=ufc::U8(source.path().filename());
   auto target=name=="generic.ytx"?file:translated/source.path().filename();
   if(!std::filesystem::is_regular_file(target))throw std::runtime_error("Tabela de idioma ausente: "+ufc::U8(target));
-  if(language==1&&name!="generic.ytx")
+  if(language==1&&ufc::Reborn12Table(name,ufc::Hash(source.path())))
+   target=ufc::PrepareRebornLanguageTable(game,language,name);
+  else if(language==1&&name!="generic.ytx")
    target=ufc::PreparePortugueseLabels(game,name,target);
   for(const auto* alias:{"EN",ufc::LanguageCodes[language]}){
   auto path=std::string("game:\\DAT\\ytx\\")+alias+"\\"+ufc::U8(source.path().filename());
@@ -210,6 +227,7 @@ static bool UfcGuestReadable(const uint8_t* p){return !IsBadReadPtr(p,4);}
 static bool UfcGuestReadable(const uint8_t*){return false;}
 #endif
 void UfcOfflineNoteOpen(const std::string& lower);  // ufc_offline_achievements.cpp
+void UfcSkipIntroNoteOpen(const std::string& lower);  // ufc_test_input.cpp
 extern "C" void __wrap___imp__NtCreateFile(PPCContext& ctx,uint8_t* base){
  UfcPrepareAutosaveNotice();
  std::string hud_path, ytx_path, match_path;uint32_t hud_root=0;const auto hud_handle_ptr=ctx.r3.u32;
@@ -226,6 +244,7 @@ extern "C" void __wrap___imp__NtCreateFile(PPCContext& ctx,uint8_t* base){
     UfcLoadUncapNoteOpen(lower);
     UfcPrideHudNoteOpen(lower);
     UfcOfflineNoteOpen(lower);  // 1.13: the mode of the next fight, for the offline achievements
+    UfcSkipIntroNoteOpen(lower);  // 1.16: skip intro videos cheat -> Press Start
     // 1.11 diagnostic: guest return addresses (Xbox 360 back chain, LR saved at -8 of the caller's frame)
     // when the opened path contains --ufc_open_stack_match.
     if(static const std::string stack_match=REXCVAR_GET(ufc_open_stack_match);!stack_match.empty()&&lower.find(stack_match)!=std::string::npos){
@@ -240,6 +259,7 @@ extern "C" void __wrap___imp__NtCreateFile(PPCContext& ctx,uint8_t* base){
     }
     ufc_shirt_org::OnOpen(lower);  // 1.9: shirts by organization (ufc_shirt_org.h)
     ufc_titles::OnOpen(lower,base);  // 1.9: category titles (ufc_titles.h)
+    OnOpenUfcGymLayout(lower,base);  // 1.16: UFC carousel vs WEC single arena in EXH_stgref.pac
     if(lower.find("_acce.mpc")!=std::string::npos)UfcModelGuardNoteOpen(std::string(reinterpret_cast<char*>(base+data),length));  // ufc_model_guard.cpp
     if(REXCVAR_GET(ufc_match_crash_diagnostics)&&
        (lower.starts_with("game:\\dat\\stage\\")||

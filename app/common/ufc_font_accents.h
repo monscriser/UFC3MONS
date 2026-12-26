@@ -30,7 +30,7 @@ REXCVAR_DEFINE_BOOL(ufc_reborn_font_accents, true, "UFC", "Reborn: mount the cor
 REXCVAR_DEFINE_BOOL(ufc_reborn_font_everywhere, true, "UFC", "Reborn PT-BR: the Portuguese menu font also in the screens that use the Original's fonts");
 
 // The generated data contains only new glyph coverage, never the game's texture bytes.
-inline void ApplyUfcPtFontMasks(std::string& bytes) {
+inline void ApplyUfcPtFontMasks(std::string& bytes, uint32_t offset_shift = 0) {
   using namespace ufc_pt_font_data;
   for (const auto& cell : cells) {
     uint32_t pixel = 0;
@@ -39,7 +39,7 @@ inline void ApplyUfcPtFontMasks(std::string& bytes) {
       for (uint32_t n = 0; n <= (run & 0x0Fu); ++n, ++pixel) {
         const auto x = cell.x + pixel % cell.width;
         const auto y = cell.y + pixel / cell.width;
-        const auto offset = texture_offset + 2 * (y * texture_width + x);
+        const auto offset = texture_offset + offset_shift + 2 * (y * texture_width + x);
         // A4R4G4B4 in these atlases repeats the same coverage in every channel.
         const char coverage = char((run & 0xF0) | (run >> 4));
         bytes[offset] = coverage;
@@ -122,29 +122,41 @@ inline void MountUfcPtTxtFonts(rex::Runtime* runtime, const std::filesystem::pat
 
 inline void MountUfcFontAccents(rex::Runtime* runtime, const std::filesystem::path& game, bool portuguese) {
   if (!REXCVAR_GET(ufc_reborn_font_accents)) { REXLOG_INFO("[ufc-font-accents] enabled=false"); return; }
-  struct Font { const char* name; const char* source; const char* target; };
+  struct Font { const char* name; const char* source; const char* target; uint32_t file_size; uint32_t offset_shift; };
   const Font pt_fonts[] = {
-      {"IndustryMenu.xpr", ufc_pt_font_data::IndustryMenu_source, ufc_pt_font_data::IndustryMenu_target},
-      {"BroadcastDIN.xpr", ufc_pt_font_data::BroadcastDIN_source, ufc_pt_font_data::BroadcastDIN_target}};
-  const Font legacy_fonts[] = {{"IndustryMenu.xpr", ufc_font_accents::IndustrySource, ufc_font_accents::IndustryTarget},
-                        {"BroadcastDIN.xpr", ufc_font_accents::BroadcastSource, ufc_font_accents::BroadcastTarget}};
-  for (const auto& f : portuguese ? pt_fonts : legacy_fonts) {
+      {"IndustryMenu.xpr", ufc_pt_font_data::IndustryMenu_source, ufc_pt_font_data::IndustryMenu_target, ufc_pt_font_data::file_size, 0u},
+      {"IndustryMenu.xpr", "350918265f882b59715fd40c1d96672271aa85786531095f9c729a929420a066", "ea4c0143a34e52965852465253db078d063199b889f12ceca8cf6fbffff006ce", 1060876u, 4096u},
+      {"BroadcastDIN.xpr", ufc_pt_font_data::BroadcastDIN_source, ufc_pt_font_data::BroadcastDIN_target, ufc_pt_font_data::file_size, 0u},
+      {"BroadcastDIN.xpr", "dfee53d8fe96f17c7ce13e7202b5f77888611791a354c4d4f44e9c650dcfc2b0", "8c888b0abe64c40a7676a7b47a88ac2d007d1d97af2326830639650370bcc22f", 1060876u, 4096u}};
+  const Font legacy_fonts[] = {
+      {"IndustryMenu.xpr", ufc_font_accents::IndustrySource, ufc_font_accents::IndustryTarget, ufc_font_accents::FileSize, 0u},
+      {"IndustryMenu.xpr", "350918265f882b59715fd40c1d96672271aa85786531095f9c729a929420a066", "0012935359f965f7fa15e8cdab95184a08d2511da4704dd8846d1361adc42f66", 1060876u, 4096u},
+      {"BroadcastDIN.xpr", ufc_font_accents::BroadcastSource, ufc_font_accents::BroadcastTarget, ufc_font_accents::FileSize, 0u},
+      {"BroadcastDIN.xpr", "dfee53d8fe96f17c7ce13e7202b5f77888611791a354c4d4f44e9c650dcfc2b0", "34df87b49d035e239065b5a1db89fe9055166b3d93d949c78a919433160ae7b7", 1060876u, 4096u}};
+  const char* names[] = {"IndustryMenu.xpr", "BroadcastDIN.xpr"};
+  for (const char* name : names) {
     try {
-      const auto source = game / "DAT/fonts" / f.name;
-      if (!std::filesystem::is_regular_file(source) || ufc::Hash(source) != f.source) {
-        REXLOG_WARN("[ufc-font-accents] font={} applied=false reason=unrecognized_source preserving=true", f.name);
+      const auto source = game / "DAT/fonts" / name;
+      const auto src_hash = std::filesystem::is_regular_file(source) ? ufc::Hash(source) : std::string{};
+      const Font* matched = nullptr;
+      for (const auto& cand : portuguese ? pt_fonts : legacy_fonts) {
+        if (std::string_view(cand.name) == name && src_hash == cand.source) { matched = &cand; break; }
+      }
+      if (!matched) {
+        REXLOG_WARN("[ufc-font-accents] font={} applied=false reason=unrecognized_source preserving=true", name);
         continue;
       }
+      const auto& f = *matched;
       const auto target = ufc::Storage(game) / (portuguese ? "compatibility/font-pt-v2" : "compatibility/font-accents-v1") / (std::string(f.target) + ".xpr");
       if (!std::filesystem::exists(target)) {
         std::ifstream in(source, std::ios::binary);
         std::string bytes((std::istreambuf_iterator<char>(in)), {});
-        if (bytes.size() != (portuguese ? ufc_pt_font_data::file_size : ufc_font_accents::FileSize)) { REXLOG_WARN("[ufc-font-accents] font={} applied=false reason=size", f.name); continue; }
+        if (bytes.size() != f.file_size) { REXLOG_WARN("[ufc-font-accents] font={} applied=false reason=size", f.name); continue; }
         if (portuguese) {
-          ApplyUfcPtFontMasks(bytes);
+          ApplyUfcPtFontMasks(bytes, f.offset_shift);
         } else {
           for (const auto& r : ufc_font_accents::Runs)
-            bytes.replace(r.offset, r.size, reinterpret_cast<const char*>(r.data), r.size);
+            bytes.replace(r.offset + f.offset_shift, r.size, reinterpret_cast<const char*>(r.data), r.size);
         }
         ufc::AtomicText(target, bytes);
       }
@@ -164,7 +176,7 @@ inline void MountUfcFontAccents(rex::Runtime* runtime, const std::filesystem::pa
         REXLOG_INFO("[ufc-font-accents] font={} applied={} runs={}", f.name, ok, std::size(ufc_font_accents::Runs));
       }
     } catch (const std::exception& e) {
-      REXLOG_ERROR("[ufc-font-accents] font={} applied=false reason=exception error={}", f.name, e.what());
+      REXLOG_ERROR("[ufc-font-accents] font={} applied=false reason=exception error={}", name, e.what());
     }
   }
 }

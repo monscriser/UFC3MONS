@@ -8,7 +8,7 @@
 namespace ufc_title_patch {
 template <typename Variant>
 inline std::filesystem::path Prepare(const std::filesystem::path& game, const Variant& v,
-                                     const unsigned char* blob) {
+                                     const unsigned char* blob, uint32_t offset_shift = 0) {
   const auto source = game / "DAT/hud" / v.file;
   if (!std::filesystem::is_regular_file(source) || ufc::Hash(source) != v.source) {
     REXLOG_WARN("[ufc-titles] file={} variant={} applied=false reason=unrecognized_source preserving=true", v.file, v.name);
@@ -21,7 +21,7 @@ inline std::filesystem::path Prepare(const std::filesystem::path& game, const Va
     if (bytes.size() != v.file_size) return {};
     for (size_t i = 0; i < v.run_count; ++i) {
       const auto& r = v.runs[i];
-      bytes.replace(r.offset, r.size, reinterpret_cast<const char*>(blob + r.blob), r.size);
+      bytes.replace(r.offset + offset_shift, r.size, reinterpret_cast<const char*>(blob + r.blob), r.size);
     }
     ufc::AtomicText(target, bytes);
   }

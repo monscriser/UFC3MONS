@@ -3,6 +3,7 @@
 #include <set>
 #include <string_view>
 #include "ufc_reborn_pt_overrides.h"
+#include "ufc_reborn12_pt.h"
 #include "ufc_pt_texts.h"
 #include <unordered_map>
 namespace ufc {
@@ -78,6 +79,30 @@ inline void LocalizePortugueseEnglishPresentation(std::vector<Group>& groups, st
  static constexpr Label labels[] = {
    {0x687720ACu, 0x375F97F5u, u"BORN", u"ORIGEM"}, {0x687720ACu, 0x3B61DC91u, u"BORN: ", u"ORIGEM: "},
    {0x6C772767u, 0x5779E00Au, u"BORN", u"ORIGEM"},
+   {0x5A770ADDu, 0xF1520108u, u"OPEN CLASS", u"PESO ABERTO"},
+   {0x687720ACu, 0x355F94AFu, u"HEAVYWEIGHT BOUT", u"LUTA PESO-PESADO"},
+   {0x687720ACu, 0x355F94ACu, u"LIGHT HEAVYWEIGHT BOUT", u"LUTA PESO-MEIO-PESADO"},
+   {0x687720ACu, 0x355F94ADu, u"MIDDLEWEIGHT BOUT", u"LUTA PESO-MÉDIO"},
+   {0x687720ACu, 0x355F94AAu, u"WELTERWEIGHT BOUT", u"LUTA PESO-MEIO-MÉDIO"},
+   {0x687720ACu, 0x355F94ABu, u"LIGHTWEIGHT BOUT", u"LUTA PESO-LEVE"},
+   {0x687720ACu, 0x6775747Cu, u"HEAVYWEIGHT BOUT", u"LUTA PESO-PESADO"},
+   {0x687720ACu, 0x6775747Du, u"LIGHT HEAVYWEIGHT BOUT", u"LUTA PESO-MEIO-PESADO"},
+   {0x687720ACu, 0x6775747Eu, u"MIDDLEWEIGHT BOUT", u"LUTA PESO-MÉDIO"},
+   {0x687720ACu, 0x6775747Fu, u"WELTERWEIGHT BOUT", u"LUTA PESO-MEIO-MÉDIO"},
+   {0x687720ACu, 0x67757478u, u"LIGHTWEIGHT BOUT", u"LUTA PESO-LEVE"},
+   {0x687720ACu, 0x687575EFu, u"HEAVYWEIGHT BOUT", u"LUTA PESO-PESADO"},
+   {0x687720ACu, 0x687575EEu, u"LIGHT HEAVYWEIGHT BOUT", u"LUTA PESO-MEIO-PESADO"},
+   {0x6C772767u, 0x5A79E4C5u, u"BANTAMWEIGHT BOUT", u"LUTA PESO-GALO"},
+   {0x6C772767u, 0x5A79E4C6u, u"FEATHERWEIGHT BOUT", u"LUTA PESO-PENA"},
+   {0x6C772767u, 0x5A79E4C7u, u"LIGHTWEIGHT BOUT", u"LUTA PESO-LEVE"},
+   {0x6C772767u, 0x5A79E4C0u, u"WELTERWEIGHT BOUT", u"LUTA PESO-MEIO-MÉDIO"},
+   {0x6C772767u, 0x5A79E4C1u, u"MIDDLEWEIGHT BOUT", u"LUTA PESO-MÉDIO"},
+   {0x6C772767u, 0x5A79E4C2u, u"LIGHT HEAVYWEIGHT BOUT", u"LUTA PESO-MEIO-PESADO"},
+   {0x6C772767u, 0x5A79E4C3u, u"HEAVYWEIGHT BOUT", u"LUTA PESO-PESADO"},
+   {0x050C5D78u, 0x6796EB98u, u"REFEREE STOP", u"INTERRUPÇÃO DO ÁRBITRO"},
+   {0x050C5D78u, 0xD25DA4DBu, u"SELECT VENUE & REFEREE ", u"SELECIONAR LOCAL E ÁRBITRO"},
+   {0x617715D0u, 0x723A83D5u, u"REFEREE & VENUE SELECT", u"ÁRBITRO & SELEÇÃO DO LOCAL"},
+   {0x69772238u, 0x1857E778u, u"SELECT REFEREE", u"SELECIONAR ÁRBITRO"},
  };
  static constexpr Label career[] = {{0x6E772A59u, 0x062258D1u, u"BORN", u"ORIGEM"}};
  const auto apply = [&groups](const auto& entries) {
@@ -355,8 +380,8 @@ inline std::string MergeNames(const std::string& english,const std::string& tran
  if(source!=names.end())for(uint32_t key:{0x05244A98u,0x0424492Bu,0x032447B5u,0x7629798Du,0xDE509F8Eu,0xDB509B3Cu,0xDB4E5C5Eu,0xD44E515Bu}){auto t=std::find_if(source->strings.begin(),source->strings.end(),[&](const Text& v){return v.id==key;});if(t!=source->strings.end())put(source->id,key,t->bytes);}
  // Reborn repurposes these keys: official translations describe the old actions.
  if(language>=1&&language<=5){const size_t i=size_t(language-1);
-  static const char16_t* skip[]={u"PULAR MÚSICA",u"SALTAR CANCIÓN",u"PASSER LA MUSIQUE",u"SALTA BRANO",u"LIED ÜBERSPRINGEN"};
-  static const char16_t* attire[]={u"TRAJE ALTERNATIVO",u"ATUENDO ALTERNATIVO",u"TENUE ALTERNATIVE",u"TENUTA ALTERNATIVA",u"ALTERNATIVE KLEIDUNG"};
+  static const char16_t* skip[]={u"PULAR SOM",u"SALTAR CANCIÓN",u"PASSER LA MUSIQUE",u"SALTA BRANO",u"LIED ÜBERSPRINGEN"};
+  static const char16_t* attire[]={u"TRAJE ALT.",u"ATUENDO ALTERNATIVO",u"TENUE ALTERNATIVE",u"TENUTA ALTERNATIVA",u"ALTERNATIVE KLEIDUNG"};
   static const char16_t* id[]={u"ID ONLINE",u"ID ONLINE",u"ID EN LIGNE",u"ID ONLINE",u"ONLINE-ID"};
   static const char16_t* invite[]={u"<&L3_LS> Receber convites",u"<&L3_LS> Recibir invitaciones",u"<&L3_LS> Recevoir les invitations",u"<&L3_LS> Ricevi inviti",u"<&L3_LS> Einladungen empfangen"};
   static const char16_t* fly[]={u"PESO-MOSCA",u"PESO MOSCA",u"POIDS MOUCHES",u"PESI MOSCA",u"FLIEGENGEWICHT"};
@@ -403,11 +428,42 @@ inline void ApplyPortugueseTexts(std::vector<ytx::Group>& groups,std::string_vie
  }
 }
 inline std::string PortugueseTextsFingerprint(){return std::string("portuguese-texts=")+pt_texts::kVersion+"\n";}
+// Match the actual table, including on mixed installs. Never apply new IDs to 1.1.
+inline const reborn12::Table* Reborn12Table(std::string_view file,const std::string& sha){
+ for(const auto& table:reborn12::tables)
+  if(file==table.file&&sha==table.sha)return &table;
+ return nullptr;
+}
+inline void ApplyReborn12(const reborn12::Table& table,const std::vector<ytx::Group>& en,
+                          std::vector<ytx::Group>& target){
+ for(unsigned i=0;i<table.count;++i){
+  const auto& row=table.rows[i];
+  auto group=[&](const auto& g){return g.id==row.group;};
+  auto key=[&](const auto& t){return t.id==row.key;};
+  std::string bytes;
+  if(row.pt)bytes=Utf8ToUtf16Be(row.pt);
+  else{
+   auto g=std::find_if(en.begin(),en.end(),group);
+   if(g==en.end())throw std::runtime_error("Missing Reborn 1.2 group");
+   auto t=std::find_if(g->strings.begin(),g->strings.end(),key);
+   if(t==g->strings.end())throw std::runtime_error("Missing Reborn 1.2 key");
+   bytes=t->bytes;
+  }
+  auto g=std::find_if(target.begin(),target.end(),group);
+  if(g==target.end()){target.push_back({row.group,{}});g=target.end()-1;}
+  auto t=std::find_if(g->strings.begin(),g->strings.end(),key);
+  if(t==g->strings.end())g->strings.push_back({row.key,bytes});
+  else t->bytes=bytes;
+ }
+}
 inline fs::path PrepareRebornLanguageTable(const fs::path& game,int language,const std::string& file){
  auto code=LanguageCodes[language];auto english=game/"DAT/ytx/EN"/file,translated=game/"DAT/ytx"/code/file;
  auto output=Storage(game)/"localization"/code/("reborn-"+file);
- auto fingerprints=Hash(english)+"\n"+Hash(translated)+"\nreborn-language=12\n";auto metadata=output;metadata+=".sources";
+ const auto source_hash=Hash(english);
+ auto fingerprints=source_hash+"\n"+Hash(translated)+"\nreborn-language=17\n";auto metadata=output;metadata+=".sources";
  if(file=="generic.ytx"&&language==1)fingerprints+="portuguese-pause-menu=4\nportuguese-skip-song=1\n";
+ const auto* delta=language==1?Reborn12Table(file,source_hash):nullptr;
+ if(delta)fingerprints+="reborn12-pt=1\n";
  if(language==1)fingerprints+="portuguese-weight-classes=2\n"+PortugueseTextsFingerprint();
  if(language==1&&ytx::HasPortugueseExhibitionLabels(file))fingerprints+="portuguese-exhibition=1\n";
  if(language==1&&(file=="generic.ytx"||file=="career.ytx"))fingerprints+="portuguese-awards=5\n";
@@ -461,6 +517,7 @@ inline fs::path PrepareRebornLanguageTable(const fs::path& game,int language,con
    label->bytes=name->bytes;
   }
  }
+ if(delta)ApplyReborn12(*delta,en,target);
  auto result=ytx::Serialize(target);if(ytx::Parse(result)!=target)throw std::runtime_error("Falha ao verificar os textos do Reborn.");
  AtomicText(output,result);AtomicText(metadata,fingerprints);return output;
 }
@@ -469,7 +526,7 @@ inline fs::path PrepareRebornLanguageTable(const fs::path& game,int language,con
 // These two entries are localized only in Reborn's Portuguese session.
 inline fs::path PrepareRebornEnglishReferee(const fs::path& game,const fs::path& english,const std::string& file="generic.ytx"){
  auto output=Storage(game)/"localization"/"PT"/("reborn-en-"+file);
- auto fingerprints=Hash(english)+"\nportuguese-referee=2\nportuguese-presentation=1\n";
+ auto fingerprints=Hash(english)+"\nportuguese-referee=2\nportuguese-presentation=2\n";
  auto metadata=output;metadata+=".sources";
  if(fs::is_regular_file(output)&&ReadText(metadata)==fingerprints)return output;
  auto groups=ytx::Parse(ReadText(english));

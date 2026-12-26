@@ -39,8 +39,9 @@ RESERVED = re.compile(r"(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?\Z", re.I)
 WINDOWS_ENTRY = {"UFC3.exe", "Launcher-Config.exe"}
 WINDOWS_DATA = {
     "libc++.dll", "libunwind.dll", "librexruntime.dll", "rexgpu-xenos.dll", "rexgpu-native.dll",
-    "ufc3-launcher-l1.exe", "ufc3-original-v48.exe",
-    "ufc3-launcher-l1-standard.exe", "ufc3-original-v48-standard.exe", "THIRD_PARTY_NOTICES.md", "ufc_update.py",
+    "ufc3-launcher-l1.exe", "ufc3-original-v48.exe", "ufc3-reborn12.exe",
+    "ufc3-launcher-l1-standard.exe", "ufc3-original-v48-standard.exe", "ufc3-reborn12-standard.exe",
+    "THIRD_PARTY_NOTICES.md", "ufc_update.py",
     "amd_fidelityfx_vk.dll", "nvngx_dlss.dll", "nvngx_dlssg.dll", "libxess.dll",
 }
 WINDOWS_RUNTIME_FILE = re.compile(
@@ -477,11 +478,11 @@ def texture_probe_job(folder, status):
 # Linux AppImage updated from inside the launcher (user, 11/12/2026, as SavageWindRecomp does): hidden, progress on
 # the launcher's screen, the new file tested once and put in place under the same name (Steam entries keep working),
 # the old one kept in .ufc3mons-update until the new version opens, then removed by accept_job.
-APPIMAGE_ENV = ("APPDIR", "APPIMAGE", "ARGV0", "OWD")
+APPIMAGE_ENV = ("APPDIR", "APPIMAGE", "ARGV0", "OWD", "LD_PRELOAD", "PYTHONHOME", "PYTHONPATH")
 
 
 def clean_environment():
-    """The environment for another AppImage: without what this AppImage's runtime and AppRun set for its own mount."""
+    """The environment for another AppImage: without what this AppImage's runtime, AppRun, or Steam overlay set."""
     env = {key: value for key, value in os.environ.items() if key not in APPIMAGE_ENV}
     mount = os.environ.get("APPDIR")
     for key in ("LD_LIBRARY_PATH", "VK_ADD_LAYER_PATH"):
@@ -501,10 +502,16 @@ def clean_environment():
 
 
 def appimage_opens(program):
-    """The new AppImage started once (its front door's --help): it runs on this system before it replaces the old."""
+    """The new AppImage started once (its front door's --help): it runs on this system before it replaces the old.
+    Falls back to APPIMAGE_EXTRACT_AND_RUN=1 when FUSE is unavailable (e.g. containers, WSL, or no-FUSE hosts)."""
+    env = clean_environment()
     try:
-        done = subprocess.run([str(program), "--help"], env=clean_environment(), stdin=subprocess.DEVNULL,
+        done = subprocess.run([str(program), "--help"], env=env, stdin=subprocess.DEVNULL,
                               capture_output=True, timeout=90)
+        if done.returncode != 0 and (b"FUSE" in done.stderr or b"fusermount" in done.stderr or b"libfuse" in done.stderr):
+            env_extract = env | {"APPIMAGE_EXTRACT_AND_RUN": "1"}
+            done = subprocess.run([str(program), "--help"], env=env_extract, stdin=subprocess.DEVNULL,
+                                  capture_output=True, timeout=90)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise UpdateError(f"The new version did not start: {error}")
     require(done.returncode == 0 and b"UFC3MONS" in done.stdout, "The new version did not start on this system")
@@ -914,8 +921,21 @@ class Transaction:
                 stage_test=lambda _stage: None):
         def package_files(files):
             return inventory(self.root, package_inventory(files, self.target, self.entry), self.target, self.entry)
-        old = package_files(package["previous"][current])
         new = package_files(package["files"])
+        if self.target.startswith("linux-"):
+            # SavageWind-style AppImage replacement: allow updating any existing AppImage (even if current version
+            # is not listed in `previous` or was built/renamed locally) by recording its actual digest for rollback.
+            installed_entry = self.managed_path(self.root, self.entry)
+            require(exists(installed_entry) and installed_entry.is_file(), f"Source file is missing: {self.entry}")
+            prev_map = package.get("previous", {})
+            if current in prev_map:
+                old = package_files(prev_map[current])
+                require(file_digest(installed_entry) == old[self.entry],
+                        f"Local or modified file conflicts with update: {self.entry}")
+            else:
+                old = {self.entry: file_digest(installed_entry)}
+        else:
+            old = package_files(package["previous"][current])
         if bundled_runtime(self.root, self.target):
             require(not any(name.startswith("data/update-runtime/") and old.get(name) != new.get(name)
                             for name in old.keys() | new.keys()),
@@ -977,13 +997,22 @@ class Transaction:
                             f"Local file changed before installation: {name}")
                     backup = self.managed_path(self.work, "backup/" + name)
                     backup.parent.mkdir(parents=True, exist_ok=True)
-                    with installed.open("rb") as source:
-                        copy_data(source, copy_slot, installed.stat().st_size)
-                    shutil.copystat(installed, copy_slot)
-                    require(file_digest(copy_slot) == old[name], f"Backup failed SHA-256: {name}")
-                    os.replace(copy_slot, backup)
+                    linked = False
+                    if self.target.startswith("linux-"):
+                        try:
+                            os.link(installed, backup)
+                            linked = True
+                        except OSError:
+                            linked = False
+                    if not linked:
+                        with installed.open("rb") as source:
+                            copy_data(source, copy_slot, installed.stat().st_size)
+                        shutil.copystat(installed, copy_slot)
+                        require(file_digest(copy_slot) == old[name], f"Backup failed SHA-256: {name}")
+                        os.replace(copy_slot, backup)
                     sync_directory(backup.parent)
-                    require(file_digest(installed) == old[name], f"Local file changed during backup: {name}")
+                    if not linked:
+                        require(file_digest(installed) == old[name], f"Local file changed during backup: {name}")
                 else:
                     require(not exists(installed), f"Local file appeared during installation: {name}")
                 if name in new:

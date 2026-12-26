@@ -275,6 +275,10 @@ useful when private information is removed.
 
 Do not upload game files, DLC, generated game code or personal saves to public issues.
 
+## Support My Work
+
+If you would like to support my work as an independent developer, you can do so on [Patreon](https://www.patreon.com/monscriser). Support is entirely optional: every release stays free and identical for everyone, and no game files are ever offered.
+
 ## Credits and Licensing
 
 Thanks to the people and projects whose work and ideas shaped this project:

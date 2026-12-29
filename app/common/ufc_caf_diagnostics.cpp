@@ -3,6 +3,7 @@
 #include <rex/cvar.h>
 #include <rex/hook.h>
 #include <rex/logging.h>
+#include "ufc_round_card.h"
 #include <cstring>
 #include <stdexcept>
 #include <atomic>
@@ -248,14 +249,104 @@ REX_HOOK_RAW(sub_82284EB8){
  ctx.r3.u64=ptr;
 }
 
+// The 1.2 scoring trampoline at 83DD7CB0 runs between __savegprlr_24
+// and the real frame allocation. Its f13 and FPSCR spills at -384+312
+// and -384+320 alias the caller's nonvolatile r24/r25 slots.
+extern "C" void __imp__sub_82B6E700(PPCContext&,uint8_t*);
+REX_HOOK_RAW(sub_82B6E700){
+ const auto r24=ctx.r24.u64, r25=ctx.r25.u64;
+ const uint32_t sp=ctx.r1.u32;
+ __imp__sub_82B6E700(ctx,base);
+ if(ctx.r24.u64!=r24 || ctx.r25.u64!=r25){
+  REXLOG_INFO("[ufc-score] restore r24={:08X}->{:08X} r25={:08X}->{:08X} sp={:08X}/{:08X}",
+              ctx.r24.u32,uint32_t(r24),ctx.r25.u32,uint32_t(r25),sp,ctx.r1.u32);
+  ctx.r24.u64=r24;
+  ctx.r25.u64=r25;
+ }
+}
+
+extern "C" void __imp__sub_82B86080(PPCContext&,uint8_t*);
+REX_HOOK_RAW(sub_82B86080){
+ const auto r30=ctx.r30.u64, r31=ctx.r31.u64;
+ const uint32_t sp=ctx.r1.u32;
+ __imp__sub_82B86080(ctx,base);
+ if(sp!=ctx.r1.u32 || ctx.r30.u64!=r30 || ctx.r31.u64!=r31)
+  REXLOG_ERROR("[ufc-score] round exit changed sp={:08X}/{:08X} r30={:08X}/{:08X} r31={:08X}/{:08X}",
+               sp,ctx.r1.u32,uint32_t(r30),ctx.r30.u32,uint32_t(r31),ctx.r31.u32);
+}
+
+// sub_82CDCE00 caps the frame stream at 12 MiB, relative to buffer + 64.
+// sub_82CDD538 then appends the event stream at the next 32-byte boundary.
+// Its source (sub_827D7ED0) is 512 KiB. Reserve both without changing the
+// guest's frame limit, offsets, replay timing or any other allocation.
+static constexpr uint32_t kReplayFrames = 12u << 20;
+static constexpr uint32_t kReplayStorage = 64u + kReplayFrames + (512u << 10);
+// A physical fallback has no 16-byte guest pool header. The replay
+// destructor (82CDD0B8) otherwise passes it to the pool free-list walker.
+static std::mutex replay_mutex;
+static std::map<uint32_t,uint32_t> physical_replays;
+extern "C" void __imp__sub_823C76B0(PPCContext&,uint8_t*);
+extern "C" void __imp__sub_8279DFD0(PPCContext&,uint8_t*);
+REX_HOOK_RAW(sub_8279DFD0){
+ const uint32_t ptr=ctx.r3.u32;
+ if(ptr && ctx.r4.u32==2){
+  bool physical;
+  {
+   std::lock_guard lock(replay_mutex);
+   physical=physical_replays.erase(ptr)!=0;
+  }
+  if(physical){
+   __imp__sub_823C76B0(ctx,base);
+   REXLOG_INFO("[ufc-replay] released physical buffer {:08X}",ptr);
+   return;
+  }
+ }
+ __imp__sub_8279DFD0(ctx,base);
+}
+
+static uint32_t AllocatePhysicalReplay(PPCContext call,uint8_t* base){
+ call.r3.u64=kReplayStorage;
+ call.r4.u64=0;
+ call.r5.u64=0x1FFFFFFFu;
+ call.r6.u64=0x10000u;
+ call.r7.u64=0x4u;
+ __imp__sub_823C7638(call,base);
+ const uint32_t ptr=call.r3.u32;
+ if(ptr){
+  std::lock_guard lock(replay_mutex);
+  physical_replays.emplace(ptr,kReplayStorage);
+ }else{
+  REXLOG_ERROR("[ufc-replay] physical allocation failed");
+ }
+ return ptr;
+}
+
+extern "C" void __imp__sub_8279DD90(PPCContext&,uint8_t*);
+REX_HOOK_RAW(sub_8279DD90){
+ const bool replay=uint32_t(ctx.lr)==0x82CDD04Cu && ctx.r3.u32==kReplayFrames/16u;
+ if(replay)ctx.r3.u64=kReplayStorage/16u;
+ __imp__sub_8279DD90(ctx,base);
+ if(replay && !ctx.r3.u32 && REXCVAR_GET(ufc_phys_alloc_fallback))
+  ctx.r3.u64=AllocatePhysicalReplay(ctx,base);
+ if(replay)REXLOG_INFO("[ufc-replay] units path base={:08X} capacity={:X}",ctx.r3.u32,kReplayStorage);
+}
+
 // Reborn 1.2 (UFC / high-memory arenas): sub_8279CF88(size, pool) allocates large fight buffers
 // (e.g. 12 MB replay buffer in sub_82CDCE98) and callers memset(r3, 0, size) without a null check.
 // When the fixed guest pool is exhausted, fall back to XPhysicalAllocEx across the full physical heap.
 extern "C" void __imp__sub_8279CF88(PPCContext&,uint8_t*);
 REX_HOOK_RAW(sub_8279CF88){
+ const bool replay=uint32_t(ctx.lr)==0x82CDD040u && ctx.r3.u32==kReplayFrames;
+ if(replay)ctx.r3.u64=kReplayStorage;
  const uint32_t size=ctx.r3.u32,pool=ctx.r4.u32;
  const PPCContext entry=ctx;
  __imp__sub_8279CF88(ctx,base);
+ if(replay){
+  if(!ctx.r3.u32 && REXCVAR_GET(ufc_phys_alloc_fallback))
+   ctx.r3.u64=AllocatePhysicalReplay(entry,base);
+  REXLOG_INFO("[ufc-replay] bytes path base={:08X} capacity={:X}",ctx.r3.u32,kReplayStorage);
+  return;
+ }
  if(ctx.r3.u32!=0||size==0||!REXCVAR_GET(ufc_phys_alloc_fallback))return;
  PPCContext call=entry;
  call.r3.u64=size;

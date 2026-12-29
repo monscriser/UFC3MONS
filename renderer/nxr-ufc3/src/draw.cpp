@@ -2658,6 +2658,13 @@ uint64_t DrawPath::texture_loads_written() const {
 uint64_t DrawPath::textures_unsupported() const { return guest_textures_ ? guest_textures_->stats().unsupported : 0; }
 uint64_t DrawPath::texture_count() const { return guest_textures_ ? guest_textures_->stats().textures : 0; }
 uint64_t DrawPath::texture_host_bytes() const { return guest_textures_ ? guest_textures_->stats().host_bytes : 0; }
+bool DrawPath::TakeTextureOomFlag() { return guest_textures_ ? guest_textures_->TakeOomFlag() : false; }
+uint32_t DrawPath::ReclaimUnusedBindings(uint64_t frame, uint64_t age) {
+  if (!pipelines_) return 0;
+  PipelineCache::Released released = pipelines_->ReleaseTextures(frame, age);
+  if (released.sets) committed_ = nullptr;
+  return released.sets + released.pipelines;
+}
 
 // UFC3MONS: the memory a pixel shader exported to (memexport), copied from the guest memory buffer back into guest
 // memory, synchronously as the resolve write-back: the command processor's signal gate waits for this command, so

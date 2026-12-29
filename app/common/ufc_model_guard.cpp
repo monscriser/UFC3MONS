@@ -54,6 +54,48 @@ REXCVAR_DEFINE_BOOL(ufc_ppv_table_guard, true, "UFC",
 // sub_82D38B28, sub_82B502D0...) already skips a null table. Repro: diag-crash-flyweight-190329 (new object
 // AF540830, table NULL, write to guest 0). Guard: retry the class's own allocation once; if it is still null,
 // skip this setup like the other methods do (the presentation background is left out instead of crashing).
+// WBC heavyweight selection loads both the model and its expanded runtime
+// geometry in the corner's pool. With 439.pac, the 4480 KiB pool runs out
+// at 827884E8 and the loader copies a 72-byte header to null. Grow the
+// backing region first, so no space is taken from the final (replay) pool.
+namespace {
+constexpr uint32_t kArenaBytes = 4134u << 16;
+constexpr uint32_t kCornerExtraKiB = 2048;
+constexpr uint32_t kExtraBytes = 2 * kCornerExtraKiB * 1024;
+thread_local uint32_t expanded_arena = 0;
+}
+extern "C" void __imp__sub_82284AC0(PPCContext&, uint8_t*);
+REX_HOOK_RAW(sub_82284AC0) {
+  const uint32_t spec = ctx.r3.u32, out = ctx.r4.u32;
+  const bool grow = spec && out && ctx.r6.u32 == 11 &&
+      REX_LOAD_U32(spec + 24) == kArenaBytes &&
+      REX_KERNEL_STATE()->emulator()->file_system()->ResolvePath("game:\\dat\\wbchr\\439\\439.pac");
+  if (grow) {
+    expanded_arena = 0;
+    REX_STORE_U32(spec + 24, kArenaBytes + kExtraBytes);
+  }
+  __imp__sub_82284AC0(ctx, base);
+  if (grow) {
+    REX_STORE_U32(spec + 24, kArenaBytes);
+    if (REX_LOAD_U32(out + 4) >= kArenaBytes + kExtraBytes)
+      expanded_arena = REX_LOAD_U32(out);
+  }
+}
+
+extern "C" void __imp__sub_8279D508(PPCContext&, uint8_t*);
+REX_HOOK_RAW(sub_8279D508) {
+  const uint32_t table = ctx.r5.u32;
+  if (expanded_arena && ctx.r3.u32 == expanded_arena && table && ctx.r6.u32 == 28 &&
+      ctx.r4.u32 - expanded_arena == kArenaBytes + kExtraBytes - 512 &&
+      REX_LOAD_U32(table + 19 * 4) == 4480 && REX_LOAD_U32(table + 20 * 4) == 4480) {
+    REX_STORE_U32(table + 19 * 4, 4480 + kCornerExtraKiB);
+    REX_STORE_U32(table + 20 * 4, 4480 + kCornerExtraKiB);
+    expanded_arena = 0;
+    REXLOG_INFO("[ufc-model] WBC corner pools expanded to {} KiB each", 4480 + kCornerExtraKiB);
+  }
+  __imp__sub_8279D508(ctx, base);
+}
+
 extern "C" void __imp__sub_82D382F0(PPCContext& ctx, uint8_t* base);
 
 REX_HOOK_RAW(sub_82D382F0) {

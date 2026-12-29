@@ -69,6 +69,13 @@ class GuestTextures final : public rex::graphics::TextureCache {
   // SDK's LRU destroys textures only after their last use completed).
   void BeginFrame(uint64_t frame, uint64_t completed_frame);
 
+  // Issue #51: true if a CreateTexture call failed since the last check (e.g. low-VRAM OOM on 2 GB GPUs).
+  bool TakeOomFlag() {
+    bool was = oom_detected_;
+    oom_detected_ = false;
+    return was;
+  }
+
   // Since the start, for the log.
   struct Stats {
     uint64_t loads = 0, loaded_bytes = 0;
@@ -136,6 +143,7 @@ class GuestTextures final : public rex::graphics::TextureCache {
   uint64_t hd_bytes_ = 0;
   // Texture ranges the game wrote while they were loaded: invalidated again once the request is done (1.10).
   std::vector<std::pair<uint32_t, uint32_t>> reload_ranges_;
+  bool oom_detected_ = false;
 };
 
 }  // namespace native_x_renderer

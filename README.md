@@ -1,6 +1,6 @@
 # UFC UNDISPUTED 3 - UFC3MONS RECOMP
 
-<!-- UFC3MONS 1.16 -->
+<!-- UFC3MONS 1.16.1 -->
 
 **English** · [Português (Brasil)](README.pt-BR.md) · [Español](README.es.md)
 
@@ -12,6 +12,8 @@
 **UFC3MONS** is an experimental, unofficial native PC project for UFC Undisputed 3 on Windows and Linux. It uses static
 recompilation with ReXGlue and, since 1.13, a native Vulkan renderer (based on NativeXRenderer) by default.
 
+> **Version 1.16.1** addresses missing textures on low-memory GPUs and crashes in Reborn 1.2 when starting Bare Knuckle, browsing WBC heavyweights or finishing a fight.
+>
 > **Version 1.16** is out: **experimental support for UFC Undisputed Reborn 1.2** (all 8 organizations, automatic edition
 > detection, PT-BR translation, PGO & STANDARD builds), CAF skin & portrait fixes, controller vibration toggle (#45), Skip Intro
 > option, Linux AppImage updater fix, and HD Texture Pack v6.
@@ -141,6 +143,7 @@ If the processor lacks a required instruction set, the launcher says so before t
 1.15 ── ultrawide and other aspect ratios (experimental) · Career titles · HD Pack v5 · portable mode · silent Windows updater
 1.15.1 ── fixes: Reborn closing at the start of a fight · mouse in the F1 menu · HUD and menus in other aspect ratios · R3 in Career
 1.15.2 ── PGO or STANDARD in the launcher · shirts after the fight in Reborn and Original · Vulkan Legacy removed
+1.16.1 ── VRAM (#51) · Bare Knuckle · WBC · Reborn 1.2 (#53)
 1.16   ── Reborn 1.2 support (experimental) · CAF skin & portrait fixes · vibration toggle (#45) · skip intro · Linux updater fix · HD Pack v6
 ```
 

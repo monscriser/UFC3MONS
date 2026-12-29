@@ -58,3 +58,29 @@ cmake --build build-renderer --target rexgpu-native
 ## Continuous Integration
 
 `.github/workflows/build.yml` builds and verifies the repository on both `ubuntu-24.04` and `windows-latest` on every push to `main` and pull request.
+
+## Reborn 1.2 callback and scoring checks
+
+Only apply this step to a private Reborn 1.2 build. Register the two Bare Knuckle
+callbacks under the existing `[functions]` section of the ReXGlue hints before
+generating sources from your own patched image.
+
+```toml
+"0x83673298" = { share_registers = true }
+"0x83673424" = { share_registers = true }
+```
+
+With Python 3.10 or later, run the checker on your generated sources.
+
+```sh
+python3 scripts/beta18/repair_reborn12.py default-patched.xex generated score-overlay
+```
+
+The checker verifies both callback registrations, the Bare Knuckle trampoline
+and the three scoring branches. It restores the return from the local call so
+the callback and stack cleanup both run.
+It expects an uncompressed linear image. Compile the replacement files in place
+of the same filenames in the generated tree. Keep the generated include directory
+on the include path. Do this for both PGO and STANDARD. If the generator already
+emits the branches or uses a different layout, inspect its output before applying
+any changes. Keep game data and all generated sources local.

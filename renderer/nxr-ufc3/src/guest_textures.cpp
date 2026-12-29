@@ -555,6 +555,7 @@ std::unique_ptr<rg::TextureCache::Texture> GuestTextures::CreateTexture(TextureK
   RefCntAutoPtr<ITexture> texture;
   device_->CreateTexture(desc, nullptr, &texture);
   if (!texture) {
+    oom_detected_ = true;
     REXLOG_ERROR("[native_x_renderer] could not create {} ({}x{}x{}, {} mips)", name, desc.Width, desc.Height,
                  depth_or_array_size, desc.MipLevels);
     return nullptr;

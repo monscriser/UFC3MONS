@@ -234,6 +234,9 @@ class DrawPath {
   // Guest textures on the host now: count and bytes.
   uint64_t texture_count() const;
   uint64_t texture_host_bytes() const;
+  // Issue #51: low-VRAM OOM detection and immediate binding-set reclamation.
+  bool TakeTextureOomFlag();
+  uint32_t ReclaimUnusedBindings(uint64_t frame, uint64_t age);
 
  private:
   bool DrawInternal(const StateTracker::Program& vertex_program, const StateTracker::Program& pixel_program,

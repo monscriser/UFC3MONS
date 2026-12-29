@@ -186,9 +186,8 @@ class RenderTargets {
   }
   size_t count() const { return targets_.size(); }
   uint64_t bytes() const;  // of the host textures, for the log
-  // After a frame: every 600 frames, the targets not used for `unused_frames` are freed. Pointers to them
-  // become invalid.
-  Freed EndFrame(uint64_t unused_frames);
+  // After a frame: every 600 frames (or immediately if `force`), the targets not used for `unused_frames` are freed.
+  Freed EndFrame(uint64_t unused_frames, bool force = false);
 
  private:
   // A surface as targets are keyed: depth, EDRAM base, pitch, MSAA, storage format, size.
@@ -352,10 +351,9 @@ class ResolvedTextures {
     return raced;
   }
   uint64_t bytes() const;  // of the host textures, for the log
-  // After a frame: every 600 frames, the textures not used for `unused_frames` are freed if invalidated, or while
-  // all the resolved textures take more than `keep_bytes`, the least recently used first (D96). Pointers to them
-  // become invalid.
-  Freed EndFrame(uint64_t unused_frames, uint64_t keep_bytes);
+  // After a frame: every 600 frames (or immediately if `force`), the textures not used for `unused_frames` are freed
+  // if invalidated, or while all the resolved textures take more than `keep_bytes`, the least recently used first (D96).
+  Freed EndFrame(uint64_t unused_frames, uint64_t keep_bytes, bool force = false);
 
   // UFC3MONS: the guest's memory at a physical address, for the frame log.
   const uint8_t* GuestData(uint32_t address) const;

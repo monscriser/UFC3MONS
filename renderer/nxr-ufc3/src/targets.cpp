@@ -616,9 +616,11 @@ namespace {
 // memory until the GPU is done with them. Entries without a texture (an unsupported format) stay, so that
 // their warning is not logged again.
 template <typename Map>
-Freed FreeUnused(Map& map, uint64_t& frame, uint64_t unused_frames) {
+Freed FreeUnused(Map& map, uint64_t& frame, uint64_t unused_frames, bool force) {
   Freed freed;
-  if (++frame % 600 != 0) return freed;
+  if (!force) {
+    if (++frame % 600 != 0) return freed;
+  }
   for (auto it = map.begin(); it != map.end();) {
     if (it->second.texture && it->second.last_used + unused_frames < frame) {
       ++freed.count;
@@ -652,15 +654,17 @@ uint64_t ResolvedTextures::bytes() const {
   return bytes;
 }
 
-Freed RenderTargets::EndFrame(uint64_t unused_frames) {
-  Freed freed = FreeUnused(targets_, frame_, unused_frames);
+Freed RenderTargets::EndFrame(uint64_t unused_frames, bool force) {
+  Freed freed = FreeUnused(targets_, frame_, unused_frames, force);
   if (freed.count) recent_ = {};
   return freed;
 }
 
-Freed ResolvedTextures::EndFrame(uint64_t unused_frames, uint64_t keep_bytes) {
+Freed ResolvedTextures::EndFrame(uint64_t unused_frames, uint64_t keep_bytes, bool force) {
   Freed freed;
-  if (++frame_ % 600 != 0) return freed;
+  if (!force) {
+    if (++frame_ % 600 != 0) return freed;
+  }
   // The textures not used for `unused_frames` (D52). An invalidated one is freed: its memory holds newer data, so no
   // fetch finds it again. One that still holds its resolve is what the console's memory would still hold, and the
   // game may sample it any time later (GH Metallica's post-processing mask, resolved once and sampled only in its

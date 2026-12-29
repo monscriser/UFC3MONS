@@ -281,44 +281,77 @@ REX_HOOK_RAW(sub_82B86080){
 // guest's frame limit, offsets, replay timing or any other allocation.
 static constexpr uint32_t kReplayFrames = 12u << 20;
 static constexpr uint32_t kReplayStorage = 64u + kReplayFrames + (512u << 10);
-// A physical fallback has no 16-byte guest pool header. The replay
-// destructor (82CDD0B8) otherwise passes it to the pool free-list walker.
-static std::mutex replay_mutex;
-static std::map<uint32_t,uint32_t> physical_replays;
+// A physical fallback has no 16-byte guest pool header. Any caller freeing a
+// fallback pointer via sub_8279DFD0 or sub_8279D1C0 (e.g. replay destructor
+// 82CDD0B8 or post-fight CAF teardown in Career/Title Mode, Issue #55) would
+// otherwise walk invalid pool metadata at ptr-16 and crash with 0xC0000005.
+// Track ALL physical fallback allocations from sub_8279CF88, sub_8279DD90 and
+// sub_8279DF38 (Issue #56) and release them cleanly via XPhysicalFree.
+static std::mutex physical_pool_mutex;
+static std::map<uint32_t,uint32_t> physical_pool_fallbacks;
 extern "C" void __imp__sub_823C76B0(PPCContext&,uint8_t*);
+extern "C" void __imp__sub_8279D1C0(PPCContext&,uint8_t*);
 extern "C" void __imp__sub_8279DFD0(PPCContext&,uint8_t*);
-REX_HOOK_RAW(sub_8279DFD0){
- const uint32_t ptr=ctx.r3.u32;
- if(ptr && ctx.r4.u32==2){
-  bool physical;
-  {
-   std::lock_guard lock(replay_mutex);
-   physical=physical_replays.erase(ptr)!=0;
-  }
-  if(physical){
-   __imp__sub_823C76B0(ctx,base);
-   REXLOG_INFO("[ufc-replay] released physical buffer {:08X}",ptr);
-   return;
-  }
- }
- __imp__sub_8279DFD0(ctx,base);
-}
 
-static uint32_t AllocatePhysicalReplay(PPCContext call,uint8_t* base){
- call.r3.u64=kReplayStorage;
+static uint32_t AllocatePhysicalPoolFallback(PPCContext call,uint8_t* base,uint32_t size,uint32_t align,const char* tag,uint32_t pool){
+ const uint32_t effective_align=(align>0x10000u)?align:0x10000u;
+ call.r3.u64=size;
  call.r4.u64=0;
  call.r5.u64=0x1FFFFFFFu;
- call.r6.u64=0x10000u;
- call.r7.u64=0x4u;
+ call.r6.u64=effective_align;
+ call.r7.u64=0x4u;  // PAGE_READWRITE
  __imp__sub_823C7638(call,base);
  const uint32_t ptr=call.r3.u32;
  if(ptr){
-  std::lock_guard lock(replay_mutex);
-  physical_replays.emplace(ptr,kReplayStorage);
+  {
+   std::lock_guard lock(physical_pool_mutex);
+   physical_pool_fallbacks.emplace(ptr,size);
+  }
+  static std::atomic<uint32_t> alloc_count{0};
+  const uint32_t n=++alloc_count;
+  if(n<=32||(n&63)==0||std::strcmp(tag,"replay")==0){
+   REXLOG_WARN("[ufc-phys-alloc-fallback] {} n={} pool={} size=0x{:X} align=0x{:X} -> 0x{:08X}",tag,n,pool,size,effective_align,ptr);
+  }
  }else{
-  REXLOG_ERROR("[ufc-replay] physical allocation failed");
+  REXLOG_ERROR("[ufc-phys-alloc-fallback] {} FAILED pool={} size=0x{:X} align=0x{:X}",tag,pool,size,effective_align);
  }
  return ptr;
+}
+
+static bool TryFreePhysicalPoolFallback(PPCContext& ctx,uint8_t* base,uint32_t ptr,const char* via){
+ bool physical=false;
+ uint32_t size=0;
+ {
+  std::lock_guard lock(physical_pool_mutex);
+  auto it=physical_pool_fallbacks.find(ptr);
+  if(it!=physical_pool_fallbacks.end()){
+   physical=true;
+   size=it->second;
+   physical_pool_fallbacks.erase(it);
+  }
+ }
+ if(!physical)return false;
+ PPCContext call=ctx;
+ call.r3.u64=ptr;
+ __imp__sub_823C76B0(call,base);
+ static std::atomic<uint32_t> free_count{0};
+ const uint32_t n=++free_count;
+ if(n<=32||(n&63)==0||size==kReplayStorage){
+  REXLOG_INFO("[ufc-phys-alloc-fallback] freed via {} n={} ptr=0x{:08X} size=0x{:X}",via,n,ptr,size);
+ }
+ return true;
+}
+
+REX_HOOK_RAW(sub_8279D1C0){
+ const uint32_t ptr=ctx.r3.u32;
+ if(ptr && TryFreePhysicalPoolFallback(ctx,base,ptr,"sub_8279D1C0"))return;
+ __imp__sub_8279D1C0(ctx,base);
+}
+
+REX_HOOK_RAW(sub_8279DFD0){
+ const uint32_t ptr=ctx.r3.u32;
+ if(ptr && TryFreePhysicalPoolFallback(ctx,base,ptr,"sub_8279DFD0"))return;
+ __imp__sub_8279DFD0(ctx,base);
 }
 
 extern "C" void __imp__sub_8279DD90(PPCContext&,uint8_t*);
@@ -327,8 +360,24 @@ REX_HOOK_RAW(sub_8279DD90){
  if(replay)ctx.r3.u64=kReplayStorage/16u;
  __imp__sub_8279DD90(ctx,base);
  if(replay && !ctx.r3.u32 && REXCVAR_GET(ufc_phys_alloc_fallback))
-  ctx.r3.u64=AllocatePhysicalReplay(ctx,base);
+  ctx.r3.u64=AllocatePhysicalPoolFallback(ctx,base,kReplayStorage,0x10000u,"replay",ctx.r4.u32);
  if(replay)REXLOG_INFO("[ufc-replay] units path base={:08X} capacity={:X}",ctx.r3.u32,kReplayStorage);
+}
+
+// Reborn 1.2 (Title Mode / Exhibition post-fight celebration shirts, Issue #56):
+// sub_8279DF38(size, align, pool) allocates aligned buffers from a fixed guest pool
+// (e.g. pool 0 at lr=0x827A4A68) and callers immediately memcpy into r3 without a
+// null check. When the guest pool is exhausted, fall back to XPhysicalAllocEx and
+// track the pointer so sub_8279D1C0/sub_8279DFD0 frees it safely.
+extern "C" void __imp__sub_8279DF38(PPCContext&,uint8_t*);
+REX_HOOK_RAW(sub_8279DF38){
+ const uint32_t size=ctx.r3.u32,align=ctx.r4.u32,pool=ctx.r5.u32;
+ const PPCContext entry=ctx;
+ __imp__sub_8279DF38(ctx,base);
+ if(ctx.r3.u32!=0||!REXCVAR_GET(ufc_phys_alloc_fallback))return;
+ const uint32_t alloc_size=size?size:16u;
+ const uint32_t ptr=AllocatePhysicalPoolFallback(entry,base,alloc_size,align,"sub_8279DF38",pool);
+ if(ptr)ctx.r3.u64=ptr;
 }
 
 // Reborn 1.2 (UFC / high-memory arenas): sub_8279CF88(size, pool) allocates large fight buffers
@@ -343,24 +392,13 @@ REX_HOOK_RAW(sub_8279CF88){
  __imp__sub_8279CF88(ctx,base);
  if(replay){
   if(!ctx.r3.u32 && REXCVAR_GET(ufc_phys_alloc_fallback))
-   ctx.r3.u64=AllocatePhysicalReplay(entry,base);
+   ctx.r3.u64=AllocatePhysicalPoolFallback(entry,base,kReplayStorage,0x10000u,"replay",pool);
   REXLOG_INFO("[ufc-replay] bytes path base={:08X} capacity={:X}",ctx.r3.u32,kReplayStorage);
   return;
  }
  if(ctx.r3.u32!=0||size==0||!REXCVAR_GET(ufc_phys_alloc_fallback))return;
- PPCContext call=entry;
- call.r3.u64=size;
- call.r4.u64=0;
- call.r5.u64=0x1FFFFFFFu;
- call.r6.u64=0x10000u;
- call.r7.u64=0x4u;  // PAGE_READWRITE
- __imp__sub_823C7638(call,base);
- if(call.r3.u32){
-  REXLOG_WARN("[ufc-phys-alloc-fallback] sub_8279CF88 pool={} size=0x{:X} -> 0x{:08X}",pool,size,call.r3.u32);
-  ctx.r3.u64=call.r3.u32;
- }else{
-  REXLOG_ERROR("[ufc-phys-alloc-fallback] sub_8279CF88 FAILED pool={} size=0x{:X}",pool,size);
- }
+ const uint32_t ptr=AllocatePhysicalPoolFallback(entry,base,size,0x10000u,"sub_8279CF88",pool);
+ if(ptr)ctx.r3.u64=ptr;
 }
 
 // Reborn 1.2 (e.g. WBC Boxing / new modes after long sessions or CAF loads):

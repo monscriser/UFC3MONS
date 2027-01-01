@@ -726,6 +726,48 @@ class Launcher final:public rex::ui::ImGuiDialog{
  // reach the disk (preferences changed by the game's own menu, an unwritable file) and on every new installation
  // (no preferences yet read as an old Legacy choice): a marker of its own now says it was shown, and a new
  // installation is not a change (Settings::Apply).
+ void CrashNotice(){
+  if(!crash_notice_checked_){
+   crash_notice_checked_=true;
+   try{
+    const auto marker=RegistryDirectory()/"config/last-crash.txt";
+    std::error_code ec;
+    if(fs::is_regular_file(marker,ec)){
+     const auto text=ReadText(marker);
+     fs::remove(marker,ec);
+     std::istringstream in(text);std::string line;
+     while(std::getline(in,line)){
+      line=Trim(line);
+      if(line.starts_with("path="))crash_notice_path_=line.substr(5);
+      else if(line.starts_with("summary="))crash_notice_summary_=line.substr(8);
+     }
+     if(!crash_notice_path_.empty())ImGui::OpenPopup("###crash-notice");
+    }
+   }catch(...){}
+  }
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,ImVec2(18,14));
+  ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(),ImGuiCond_Appearing,ImVec2(.5f,.5f));
+  if(ImGui::BeginPopupModal(L("Crash detectado###crash-notice","Crash detected###crash-notice","Cierre inesperado###crash-notice"),nullptr,ImGuiWindowFlags_AlwaysAutoResize)){
+   ImGui::PushTextWrapPos(ImGui::GetFontSize()*28);
+   ImGui::TextWrapped("%s",L("O jogo fechou inesperadamente na última sessão. O log do crash foi salvo automaticamente na sua pasta Downloads:",
+                             "The game closed unexpectedly in the last session. The crash log was automatically saved to your Downloads folder:",
+                             "El juego se cerró inesperadamente en la última sesión. El registro del error se guardó automáticamente en tu carpeta de Descargas:"));
+   ImGui::Spacing();
+   ImGui::TextWrapped("%s",crash_notice_path_.c_str());
+   if(!crash_notice_summary_.empty())Muted(crash_notice_summary_.c_str());
+   ImGui::PopTextWrapPos();
+   ImGui::Spacing();
+   if(StyledButton(L("Abrir pasta Downloads","Open Downloads folder","Abrir carpeta Descargas"),ImVec2(0,34),true))
+    Guard([&]{OpenFolder(Path(crash_notice_path_).parent_path());});
+   ImGui::SameLine();
+   if(StyledButton(L("Reportar no GitHub","Report on GitHub","Reportar en GitHub"),ImVec2(0,34),false))
+    SDL_OpenURL("https://github.com/monscriser/UFC3MONS/issues");
+   ImGui::SameLine();
+   if(StyledButton("OK",ImVec2(0,34),false))ImGui::CloseCurrentPopup();
+   ImGui::EndPopup();
+  }
+  ImGui::PopStyleVar();
+ }
  void NativeNotice(){
   if(settings_.moved_to_native){
    settings_.moved_to_native=false;
@@ -1381,9 +1423,9 @@ class Launcher final:public rex::ui::ImGuiDialog{
    if(StyledButton(L("Instalar atualização","Install update","Instalar actualización"),ImVec2(0,0),false))
     Guard([&]{
 #ifdef _WIN32
-     if(CanWindowsInPlaceUpdate(bundle_)){update_result_="update ...";appimage_result_.clear();ImGui::OpenPopup("###update");return;}
+     if(CanWindowsInPlaceUpdate(bundle_)){update_result_="update ...";appimage_result_.clear();open_update_popup_=true;return;}
 #else
-     if(!RunningAppImage().empty()){update_result_="update ...";appimage_result_.clear();ImGui::OpenPopup("###update");return;}
+     if(!RunningAppImage().empty()){update_result_="update ...";appimage_result_.clear();open_update_popup_=true;return;}
 #endif
      OpenUpdater(bundle_,installation_.game,kDisplayVersion,"apply");
     });
@@ -1444,7 +1486,8 @@ class Launcher final:public rex::ui::ImGuiDialog{
  }
  // Update button: one click checks; when there is a new version it asks, and on yes the updater installs it while the
  // launcher closes, then opens the new launcher.
- UpdateCheck update_check_;std::string update_result_;
+ UpdateCheck update_check_;std::string update_result_;bool open_update_popup_=false;
+ std::string crash_notice_path_,crash_notice_summary_;bool crash_notice_checked_=false;
  // Once, hidden, when the launcher opens (user, 11/12/2026): a new UFC3MONS (not under RecompLauncher, which updates
  // the game itself) and a new HD texture pack (only when one is installed). Nothing is downloaded without a click.
  UpdateCheck auto_update_,auto_textures_,appimage_update_,appimage_accept_;std::string appimage_result_;bool auto_started_=false;std::string new_version_;bool textures_new_=false;
@@ -1473,8 +1516,8 @@ class Launcher final:public rex::ui::ImGuiDialog{
   const ImVec2 p=ImGui::GetCursorScreenPos();
   const bool checking=update_check_.Running();
   if(ImGui::InvisibleButton("##update",ImVec2(size,size))&&!checking&&!Busy())Guard([&]{
-   if(ManagedByRecompLauncher()){update_result_="managed";ImGui::OpenPopup("###update");return;}
-   if(!new_version_.empty()){update_result_="update "+new_version_;ImGui::OpenPopup("###update");return;}
+   if(ManagedByRecompLauncher()){update_result_="managed";open_update_popup_=true;return;}
+   if(!new_version_.empty()){update_result_="update "+new_version_;open_update_popup_=true;return;}
    update_check_.Start(bundle_,RegistryDirectory()/"config"/"update-check.txt",kDisplayVersion);
   });
   const bool hovered=ImGui::IsItemHovered(),focused=ImGui::IsItemFocused();
@@ -1497,7 +1540,7 @@ class Launcher final:public rex::ui::ImGuiDialog{
                            ImVec2(tip.x-out.x*3.5f-along.x*1.5f,tip.y-out.y*3.5f-along.y*1.5f),ink);
   }
   if(!new_version_.empty())draw->AddCircleFilled(ImVec2(p.x+size*.86f,p.y+size*.14f),size*.17f,IM_COL32(226,35,52,255),16);  // a new version
-  if(checking){const auto result=update_check_.Poll();if(!result.empty()){update_result_=result;ImGui::OpenPopup("###update");}}
+  if(checking){const auto result=update_check_.Poll();if(!result.empty()){update_result_=result;open_update_popup_=true;}}
  }
  void AppImageUpdateBody(){
   if(appimage_update_.Running()){const auto done=appimage_update_.Poll();if(!done.empty())appimage_result_=done;}
@@ -1558,6 +1601,7 @@ class Launcher final:public rex::ui::ImGuiDialog{
   ImGui::ProgressBar(fraction,ImVec2(ImGui::GetFontSize()*24,0),text);
  }
  void UpdatePopup(){
+  if(open_update_popup_){open_update_popup_=false;ImGui::OpenPopup("###update");}
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,ImVec2(18,14));
   ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(),ImGuiCond_Appearing,ImVec2(.5f,.5f));
   if(ImGui::BeginPopupModal(L("Atualização###update","Update###update","Actualización###update"),nullptr,ImGuiWindowFlags_AlwaysAutoResize)){
@@ -1603,6 +1647,7 @@ class Launcher final:public rex::ui::ImGuiDialog{
      ImGui::BeginDisabled(working||finishing);
      if(StyledButton(L("Agora não","Not now","Ahora no"),ImVec2(0,34),false))ImGui::CloseCurrentPopup();
      ImGui::EndDisabled();
+     ImGui::EndDisabled();
      ImGui::EndPopup();ImGui::PopStyleVar();return;
     }
 #else
@@ -1620,6 +1665,7 @@ class Launcher final:public rex::ui::ImGuiDialog{
      ImGui::SameLine();
      ImGui::BeginDisabled(working||appimage_result_.starts_with("ok "));
      if(StyledButton(L("Agora não","Not now","Ahora no"),ImVec2(0,34),false))ImGui::CloseCurrentPopup();
+     ImGui::EndDisabled();
      ImGui::EndDisabled();
      ImGui::EndPopup();ImGui::PopStyleVar();return;
     }
@@ -2047,6 +2093,7 @@ class Launcher final:public rex::ui::ImGuiDialog{
   }
   ImGui::PopStyleVar();
   NativeNotice();
+  CrashNotice();
   UpdatePopup();
   ImGui::PopFont();
   ImGui::End();ImGui::PopStyleColor(10);ImGui::PopStyleVar(3);

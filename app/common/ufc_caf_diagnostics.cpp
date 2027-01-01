@@ -401,6 +401,66 @@ REX_HOOK_RAW(sub_8279CF88){
  if(ptr)ctx.r3.u64=ptr;
 }
 
+// Reborn 1.2 (Title Mode / Exhibition post-fight cutscene transitions, Issue #57):
+// sub_82220188 (operator new) dispatches to sub_8279DD90(units, pool=1) when
+// sub_8279D3B0() == 0. When pool 1 is exhausted, it returns NULL and callers like
+// sub_82B694D0 pass NULL straight to sub_827A5A58 (read of 0x10). Fall back to
+// tracked physical memory (freed safely by sub_822201E8 -> sub_8279DFD0 -> XPhysicalFree).
+extern "C" void __imp__sub_82220188(PPCContext&,uint8_t*);
+REX_HOOK_RAW(sub_82220188){
+ const uint32_t size=ctx.r3.u32;
+ const PPCContext entry=ctx;
+ __imp__sub_82220188(ctx,base);
+ if(ctx.r3.u32!=0||!REXCVAR_GET(ufc_phys_alloc_fallback))return;
+ const uint32_t alloc_size=size?size:16u;
+ const uint32_t ptr=AllocatePhysicalPoolFallback(entry,base,alloc_size,0x10000u,"sub_82220188",1u);
+ if(ptr)ctx.r3.u64=ptr;
+}
+
+// Defense-in-depth for Issue #57 Crash 1: if sub_827A5A58 is ever called with a NULL
+// object pointer (e.g. lr=0x82B69560), return -1 so the caller's error path handles it
+// cleanly instead of faulting on read of 0x00000010.
+extern "C" void __imp__sub_827A5A58(PPCContext&,uint8_t*);
+REX_HOOK_RAW(sub_827A5A58){
+ if(ctx.r3.u32==0u){
+  REXLOG_WARN("[ufc-pool-null-guard] sub_827A5A58 skipped null ptr (lr=0x{:08X})",uint32_t(ctx.lr));
+  ctx.r3.s64=-1;
+  return;
+ }
+ __imp__sub_827A5A58(ctx,base);
+}
+
+// Defense-in-depth for Issue #57 Crash 2: sub_82FF3A08 (LZX tiled texture decompression)
+// writes decompressed texels into the destination D3DBaseTexture (r4). If both BaseAddress
+// (r4+32) and MipAddress (r4+44) are 0 (unallocated texture), skip instead of writing to 0x0.
+extern "C" void __imp__sub_82FF3A08(PPCContext&,uint8_t*);
+REX_HOOK_RAW(sub_82FF3A08){
+ const uint32_t tex=ctx.r4.u32;
+ if(tex==0u||(tex>=0x40000000u&&tex<=0xFFFFFE00u&&(REX_LOAD_U32(tex+32u)&0xFFFFF000u)==0u&&(REX_LOAD_U32(tex+44u)&0xFFFFF000u)==0u)){
+  REXLOG_WARN("[ufc-tex-null-guard] sub_82FF3A08 skipped null texture surface (tex=0x{:08X} lr=0x{:08X})",tex,uint32_t(ctx.lr));
+  ctx.r3.s64=0;
+  return;
+ }
+ __imp__sub_82FF3A08(ctx,base);
+}
+
+// Reborn 1.2 (CAF -> Edit Technique -> Standing Techniques scroll, Issue #61 & #53):
+// sub_829F0850 reads ptr = *(self + 0x15D5C) and checks ptr == 0, then dereferences
+// uint16_t *(ptr). Certain Reborn 1.2 standing technique slots store a small sentinel
+// (e.g. 0x00000001) instead of NULL, causing an immediate 0xC0000005 read at 0x00000001.
+extern "C" void __imp__sub_829F0850(PPCContext&,uint8_t*);
+REX_HOOK_RAW(sub_829F0850){
+ const uint32_t self=ctx.r3.u32;
+ if(self>=0x40000000u&&self<=0xFFF00000u){
+  const uint32_t ptr=REX_LOAD_U32(self+0x15D5Cu);
+  if(ptr!=0u&&ptr<0x10000u){
+   REXLOG_WARN("[ufc-caf-tech-guard] sub_829F0850 skipped invalid ptr=0x{:08X} at self+0x15D5C (self=0x{:08X} lr=0x{:08X})",ptr,self,uint32_t(ctx.lr));
+   return;
+  }
+ }
+ __imp__sub_829F0850(ctx,base);
+}
+
 // Reborn 1.2 (e.g. WBC Boxing / new modes after long sessions or CAF loads):
 // sub_82D13B28 writes state words (6, 7) to *(r3 + 292) without null-checking the pointer.
 // Guard against a null pointer there so fight intro transitions never crash on write to 0x0.

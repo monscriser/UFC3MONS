@@ -14,8 +14,13 @@
 #include <rex/logging/api.h>
 #include <rex/system/thread_state.h>
 #include <csignal>
+#include <cstdio>
 #include <cstring>
 #include <cstdint>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <string>
 
 namespace {
 // The guest thread state of the crashing thread, if it is a game thread: lr is the return address the generated
@@ -32,6 +37,91 @@ void LogGuestContext() {
 }  // namespace
 
 REXCVAR_DEFINE_BOOL(ufc_crash_report, true, "UFC", "Log unhandled crashes (code, module, offset) and save a minidump next to the log");
+REXCVAR_DEFINE_BOOL(ufc_crash_export_downloads, true, "UFC", "Automatically copy the crash log to the user's Downloads folder and notify the launcher");
+
+namespace {
+std::filesystem::path CrashRegistryDir() {
+#if defined(_WIN32)
+  if (const wchar_t* p = _wgetenv(L"RECOMPLAUNCHER_DATA"); p && *p) return std::filesystem::path(p);
+  if (const wchar_t* p = _wgetenv(L"UFC3_SETTINGS_ROOT"); p && *p) return std::filesystem::path(p);
+  if (const wchar_t* p = _wgetenv(L"LOCALAPPDATA"); p && *p) return std::filesystem::path(p) / L"UFC3MONS-P11-Camisas";
+#else
+  if (const char* p = std::getenv("RECOMPLAUNCHER_DATA"); p && *p) return std::filesystem::path(p);
+  if (const char* p = std::getenv("UFC3_SETTINGS_ROOT"); p && *p) return std::filesystem::path(p);
+  if (const char* p = std::getenv("XDG_CONFIG_HOME"); p && *p) return std::filesystem::path(p) / "ufc3mons-p11-camisas";
+  if (const char* p = std::getenv("HOME"); p && *p) return std::filesystem::path(p) / ".config/ufc3mons-p11-camisas";
+#endif
+  return {};
+}
+
+std::filesystem::path CrashDownloadsDir() {
+  std::error_code ec;
+#if defined(_WIN32)
+  if (const wchar_t* p = _wgetenv(L"USERPROFILE"); p && *p) {
+    auto d = std::filesystem::path(p) / L"Downloads";
+    std::filesystem::create_directories(d, ec);
+    if (std::filesystem::is_directory(d, ec)) return d;
+  }
+#else
+  if (const char* p = std::getenv("HOME"); p && *p) {
+    auto d = std::filesystem::path(p) / "Downloads";
+    std::filesystem::create_directories(d, ec);
+    if (std::filesystem::is_directory(d, ec)) return d;
+  }
+#endif
+  return {};
+}
+
+void ExportCrashToDownloads(const std::string& summary) {
+  if (!REXCVAR_GET(ufc_crash_export_downloads)) return;
+  try {
+    const auto downloads = CrashDownloadsDir();
+    if (downloads.empty()) return;
+    std::time_t now = std::time(nullptr);
+    std::tm tm_now{};
+#if defined(_WIN32)
+    localtime_s(&tm_now, &now);
+#else
+    localtime_r(&now, &tm_now);
+#endif
+    char stamp[32];
+    std::snprintf(stamp, sizeof(stamp), "%04d%02d%02d-%02d%02d%02d",
+                  tm_now.tm_year + 1900, tm_now.tm_mon + 1, tm_now.tm_mday,
+                  tm_now.tm_hour, tm_now.tm_min, tm_now.tm_sec);
+    const auto dest = downloads / (std::string("UFC3MONS-crash-") + stamp + ".log");
+    const std::string log_path = REXCVAR_GET(log_file);
+    std::error_code ec;
+    bool copied = false;
+    if (!log_path.empty() && log_path != "NUL" && log_path != "nul" && log_path != "/dev/null") {
+      const auto src = std::filesystem::u8path(log_path);
+      if (std::filesystem::is_regular_file(src, ec)) {
+        copied = std::filesystem::copy_file(src, dest, std::filesystem::copy_options::overwrite_existing, ec);
+      }
+    }
+    if (!copied) {
+      std::ofstream out(dest, std::ios::binary | std::ios::trunc);
+      if (out) {
+        out << "UFC3MONS crash report (" << stamp << ")\n" << summary << "\n";
+        copied = true;
+      }
+    }
+    if (copied) {
+      const auto u8 = dest.u8string();
+      const std::string dest_str(reinterpret_cast<const char*>(u8.data()), u8.size());
+      REXLOG_ERROR("[ufc-crash] exported crash log to {}", dest_str);
+      const auto reg = CrashRegistryDir();
+      if (!reg.empty()) {
+        std::filesystem::create_directories(reg / "config", ec);
+        std::ofstream marker(reg / "config" / "last-crash.txt", std::ios::binary | std::ios::trunc);
+        if (marker) {
+          marker << "path=" << dest_str << "\n";
+          marker << "summary=" << summary << "\n";
+        }
+      }
+    }
+  } catch (...) {}
+}
+}  // namespace
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -133,6 +223,10 @@ LONG WINAPI OnUnhandled(EXCEPTION_POINTERS* pointers) {
   WriteDump(pointers);
   if (pointers->ContextRecord) LogCrashStack(*pointers->ContextRecord);
   rex::FlushLogging();
+  char summary[256];
+  std::snprintf(summary, sizeof(summary), "code=0x%08X module=%s offset=0x%llX",
+                uint32_t(r->ExceptionCode), base ? base + 1 : name, static_cast<unsigned long long>(offset));
+  ExportCrashToDownloads(summary);
   return EXCEPTION_CONTINUE_SEARCH;
 }
 
@@ -145,6 +239,7 @@ LONG WINAPI OnUnhandled(EXCEPTION_POINTERS* pointers) {
     REXLOG_ERROR("[ufc-crash] std::terminate (uncaught C++ exception: {}) thread={}", what, GetCurrentThreadId());
     WriteDump(nullptr);
     rex::FlushLogging();
+    ExportCrashToDownloads("std::terminate: " + what);
   }
   std::abort();
 }
@@ -163,6 +258,7 @@ void OnAbort(int) {
     WriteDump(&pointers);
     LogCrashStack(context);
     rex::FlushLogging();
+    ExportCrashToDownloads("abort (fatal error)");
   }
 }
 
@@ -209,6 +305,10 @@ void OnSignal(int sig, siginfo_t* info, void*) {
       }
     }
     rex::FlushLogging();
+    char summary[128];
+    std::snprintf(summary, sizeof(summary), "signal=%d address=0x%llX", sig,
+                  static_cast<unsigned long long>(info ? reinterpret_cast<uintptr_t>(info->si_addr) : 0));
+    ExportCrashToDownloads(summary);
   }
   // Default action (core dump / exit code) as before.
   std::signal(sig, SIG_DFL);

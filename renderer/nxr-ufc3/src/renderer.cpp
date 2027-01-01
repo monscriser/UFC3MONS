@@ -2995,17 +2995,20 @@ bool Initialize(const Profile& profile, rex::system::IGraphicsSystem* graphics, 
     const uint64_t local_vram = g_device->device()->GetAdapterInfo().Memory.LocalMemory;
     if (local_vram > 0 && local_vram <= (UINT64_C(2560) << 20)) {
       g_low_vram_gpu = true;
-      if (rex::cvar::Query<int32_t>("texture_cache_memory_limit_soft") > 128)
-        rex::cvar::SetFlagByName("texture_cache_memory_limit_soft", "128");
-      if (rex::cvar::Query<int32_t>("texture_cache_memory_limit_hard") > 160)
-        rex::cvar::SetFlagByName("texture_cache_memory_limit_hard", "160");
-      if (rex::cvar::Query<int32_t>("texture_cache_memory_limit_soft_lifetime") > 5)
-        rex::cvar::SetFlagByName("texture_cache_memory_limit_soft_lifetime", "5");
-      if (REXCVAR_GET(native_x_renderer_resolved_memory_mb) > 16)
-        rex::cvar::SetFlagByName("native_x_renderer_resolved_memory_mb", "16");
+      // Issue #59: keep enough headroom on 2 GB GPUs (GT 930M, ~759 MB used vs 853 MB OOM ceiling)
+      // so active crowd, referee, cameramen, blood decals, and CAF skin resolves are not prematurely
+      // evicted while still staying safely below Vulkan device-local OOM.
+      if (rex::cvar::Query<int32_t>("texture_cache_memory_limit_soft") > 192)
+        rex::cvar::SetFlagByName("texture_cache_memory_limit_soft", "192");
+      if (rex::cvar::Query<int32_t>("texture_cache_memory_limit_hard") > 224)
+        rex::cvar::SetFlagByName("texture_cache_memory_limit_hard", "224");
+      if (rex::cvar::Query<int32_t>("texture_cache_memory_limit_soft_lifetime") > 20)
+        rex::cvar::SetFlagByName("texture_cache_memory_limit_soft_lifetime", "20");
+      if (REXCVAR_GET(native_x_renderer_resolved_memory_mb) > 48)
+        rex::cvar::SetFlagByName("native_x_renderer_resolved_memory_mb", "48");
       sdk::NextFrame();
       REXLOG_INFO("[native_x_renderer] low-VRAM GPU detected ({} MB dedicated): tightening texture/resolve caches "
-                  "(soft=128 MB, hard=160 MB, lifetime=5s, resolved=16 MB)",
+                  "(soft=192 MB, hard=224 MB, lifetime=20s, resolved=48 MB)",
                   local_vram >> 20);
     }
   }
@@ -3202,7 +3205,7 @@ void ExecuteFrameEnd(const Command& c) {
   // Issue #51: on <= 2.5 GB VRAM GPUs use a 10s window (600 frames); if CreateTexture failed (OOM), immediately
   // reclaim unused targets/resolves/binding sets and tighten the SDK TextureCache LRU limits.
   {
-    uint64_t unused_frames = g_low_vram_gpu ? 600 : 3600;
+    uint64_t unused_frames = g_low_vram_gpu ? 1800 : 3600;
     if (!g_low_vram_gpu && g_pacing.frames && g_pacing.interval_ms > 0) {
       unused_frames = std::max<uint64_t>(unused_frames, uint64_t(60000.0 * g_pacing.frames / g_pacing.interval_ms));
     }
@@ -3219,22 +3222,22 @@ void ExecuteFrameEnd(const Command& c) {
         (g_last_oom_recovery_frame == 0 || g_frames_presented >= g_last_oom_recovery_frame + 60)) {
       g_last_oom_recovery_frame = g_frames_presented;
       g_low_vram_gpu = true;
-      if (rex::cvar::Query<int32_t>("texture_cache_memory_limit_soft") > 64)
-        rex::cvar::SetFlagByName("texture_cache_memory_limit_soft", "64");
-      if (rex::cvar::Query<int32_t>("texture_cache_memory_limit_hard") > 96)
-        rex::cvar::SetFlagByName("texture_cache_memory_limit_hard", "96");
-      if (rex::cvar::Query<int32_t>("texture_cache_memory_limit_soft_lifetime") > 2)
-        rex::cvar::SetFlagByName("texture_cache_memory_limit_soft_lifetime", "2");
-      if (REXCVAR_GET(native_x_renderer_resolved_memory_mb) > 8)
-        rex::cvar::SetFlagByName("native_x_renderer_resolved_memory_mb", "8");
+      if (rex::cvar::Query<int32_t>("texture_cache_memory_limit_soft") > 128)
+        rex::cvar::SetFlagByName("texture_cache_memory_limit_soft", "128");
+      if (rex::cvar::Query<int32_t>("texture_cache_memory_limit_hard") > 160)
+        rex::cvar::SetFlagByName("texture_cache_memory_limit_hard", "160");
+      if (rex::cvar::Query<int32_t>("texture_cache_memory_limit_soft_lifetime") > 10)
+        rex::cvar::SetFlagByName("texture_cache_memory_limit_soft_lifetime", "10");
+      if (REXCVAR_GET(native_x_renderer_resolved_memory_mb) > 24)
+        rex::cvar::SetFlagByName("native_x_renderer_resolved_memory_mb", "24");
       sdk::NextFrame();
-      uint32_t dropped = g_draw->ReclaimUnusedBindings(g_frames_presented, 4);
-      Freed oom_t = g_targets.EndFrame(4, true), oom_r = g_resolved.EndFrame(4, 0, true);
+      uint32_t dropped = g_draw->ReclaimUnusedBindings(g_frames_presented, 8);
+      Freed oom_t = g_targets.EndFrame(8, true), oom_r = g_resolved.EndFrame(8, 0, true);
       if (oom_t.count || oom_r.count) g_draw->TargetsChanged();
       if (g_device && g_device->context()) g_device->context()->Flush();
       if (g_device && g_device->device()) g_device->device()->ReleaseStaleResources();
       REXLOG_WARN("[native_x_renderer] frame {}: low-VRAM OOM recovery reclaimed {} targets ({} MB), {} resolved "
-                  "({} MB), {} binding sets; tightened texture cache to 64/96 MB",
+                  "({} MB), {} binding sets; tightened texture cache to 128/160 MB",
                   frame, oom_t.count, oom_t.bytes >> 20, oom_r.count, oom_r.bytes >> 20, dropped);
     }
   }

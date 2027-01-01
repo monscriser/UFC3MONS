@@ -34,7 +34,7 @@ static void UfcVirtual82B4E120(PPCContext& ctx, uint8_t* base) {
     return;
   }
   // 82B4E130: li r3,0 / blr
-  sub_82B4E130(ctx, base);
+  ctx.r3.u64 = 0;
 }
 
 inline void UfcInstallVtableEntryFix(rex::memory::Memory* memory) {

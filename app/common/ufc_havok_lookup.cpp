@@ -1,3 +1,4 @@
+#include <thread>
 // 1.12: fight hitches of 130-260 ms (fight transitions, ~10 s and ~35 s into every bench fight). The CPU sampler shows the
 // game's main thread inside Havok 7.0's asset loading (about 0.5 s per fight), about 40% of it in look-ups by name:
 // strcmp, the class-name hash map and hkClass member searches. The member searches recount the class's members for every
@@ -14,6 +15,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <mutex>
 #include <string>
 
 REXCVAR_DEFINE_BOOL(ufc_havok_fast_lookup, true, "UFC", "Faster name look-ups while Havok assets load (shorter fight hitches)");
@@ -176,3 +178,75 @@ REX_HOOK_RAW(sub_824F12F8) { Measure("824F12F8", __imp__sub_824F12F8, ctx, base)
 REX_HOOK_RAW(sub_824F1350) { Measure("824F1350", __imp__sub_824F1350, ctx, base); }
 REX_HOOK_RAW(sub_8253D6B8) { Measure("8253D6B8", __imp__sub_8253D6B8, ctx, base); }
 REX_HOOK_RAW(sub_8253D740) { Measure("8253D740", __imp__sub_8253D740, ctx, base); }
+
+// The game steps its physics world on a worker thread (sub_82253E90): sub_82253C00 starts a step every
+// frame and sub_82253C58 waits for it. The teardown of a fighter's cloth and bodies (sub_82B5B7B8)
+// removes them from that world without waiting, so a step still running corrupts both sides: seen as
+// a null entry in sub_825BD7B0 (and probably the invalid free in sub_822538C0). Wait for it first.
+// Worker object: +16 stop request, +28 "step done" event.
+REXCVAR_DEFINE_BOOL(ufc_physics_teardown_wait, true, "UFC", "Wait for the physics worker before removing a fighter's bodies");
+REXCVAR_DEFINE_INT32(ufc_physics_step_delay_test, 0, "Tests", "Delay each physics step by N ms to expose missing waits");
+extern "C" void __imp__sub_823C3010(PPCContext&, uint8_t*);
+extern "C" void __imp__sub_82B5B7B8(PPCContext&, uint8_t*);
+REX_HOOK_RAW(sub_82B5B7B8) {
+  const uint32_t worker = REX_LOAD_U32(0x833564A0u);
+  const uint32_t done = worker && !REX_LOAD_U32(worker + 16) ? REX_LOAD_U32(worker + 28) : 0;
+  if (done) {
+    auto wait = [&](uint32_t ms) {
+      PPCContext call = ctx;
+      call.r3.u64 = done;
+      call.r4.u64 = ms;
+      __imp__sub_823C3010(call, base);
+      return call.r3.u32;
+    };
+    if (wait(0) != 0) {
+      const bool enabled = REXCVAR_GET(ufc_physics_teardown_wait);
+      const uint32_t result = enabled ? wait(2000) : 0x102;
+      REXLOG_INFO("[ufc-physics] teardown during a physics step: wait={} result={:X}", enabled, result);
+    }
+  }
+  __imp__sub_82B5B7B8(ctx, base);
+}
+extern "C" void __imp__sub_8224E4D0(PPCContext&, uint8_t*);
+REX_HOOK_RAW(sub_8224E4D0) {
+  if (const int ms = REXCVAR_GET(ufc_physics_step_delay_test); ms > 0)
+    std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+  __imp__sub_8224E4D0(ctx, base);
+}
+
+// The arena's shared object (singleton 0x83356208, +36) is filled by the main thread while a fight loads
+// (sub_82BD4E00: create, load, build its eight models), and a loader task (sub_82CC6E90, then sub_82CC7490) deletes
+// and builds it again shortly after. The game locks only the deletion, so on a slow machine it lands in the middle
+// of the main thread's work and the game calls a method of a deleted model (pure virtual call, lr=0x82F017CC).
+// The same lock now covers the other three steps; each already copes with the object being absent or present.
+REXCVAR_DEFINE_BOOL(ufc_arena_load_lock, true, "UFC", "Never delete the arena's models while another thread builds them");
+REXCVAR_DEFINE_INT32(ufc_arena_load_delay_test, 0, "Tests", "Delay each arena model by N ms to expose the missing lock");
+extern "C" void __imp__sub_82BD4120(PPCContext&, uint8_t*);
+extern "C" void __imp__sub_82BD40A0(PPCContext&, uint8_t*);
+extern "C" void __imp__sub_82BD36F8(PPCContext&, uint8_t*);
+extern "C" void __imp__sub_82BD36B0(PPCContext&, uint8_t*);
+extern "C" void __imp__sub_82EAD308(PPCContext&, uint8_t*);
+namespace {
+void WithArenaLock(const char* step, GuestFunction function, PPCContext& ctx, uint8_t* base) {
+  static std::recursive_timed_mutex mutex;
+  static const bool enabled = REXCVAR_GET(ufc_arena_load_lock);
+  if (!enabled) return function(ctx, base);
+  std::unique_lock lock(mutex, std::try_to_lock);
+  if (!lock) {
+    const auto start = std::chrono::steady_clock::now();
+    const bool got = lock.try_lock_for(std::chrono::seconds(10));  // never hang the game over this
+    REXLOG_INFO("[ufc-arena] {} waited {} ms for the other thread, locked={}", step,
+                std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count(), got);
+  }
+  function(ctx, base);
+}
+}  // namespace
+REX_HOOK_RAW(sub_82BD4120) { WithArenaLock("delete", __imp__sub_82BD4120, ctx, base); }
+REX_HOOK_RAW(sub_82BD40A0) { WithArenaLock("create", __imp__sub_82BD40A0, ctx, base); }
+REX_HOOK_RAW(sub_82BD36F8) { WithArenaLock("load", __imp__sub_82BD36F8, ctx, base); }
+REX_HOOK_RAW(sub_82BD36B0) { WithArenaLock("reload", __imp__sub_82BD36B0, ctx, base); }
+REX_HOOK_RAW(sub_82EAD308) {
+  if (const int ms = REXCVAR_GET(ufc_arena_load_delay_test); ms > 0)
+    std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+  __imp__sub_82EAD308(ctx, base);
+}

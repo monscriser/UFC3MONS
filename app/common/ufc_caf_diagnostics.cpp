@@ -289,12 +289,63 @@ static constexpr uint32_t kReplayStorage = 64u + kReplayFrames + (512u << 10);
 // sub_8279DF38 (Issue #56) and release them cleanly via XPhysicalFree.
 static std::mutex physical_pool_mutex;
 static std::map<uint32_t,uint32_t> physical_pool_fallbacks;
+// Last fallback events, printed when the game frees an invalid pointer.
+struct FallbackEvent{uint32_t ptr,size,lr,thread;uint64_t serial;bool freed;};
+static FallbackEvent fallback_events[8192];
+static uint64_t fallback_serial=0;
+static void NoteFallback(uint32_t ptr,uint32_t size,uint32_t lr,uint32_t thread,bool freed){  // under physical_pool_mutex
+ fallback_events[fallback_serial%8192]={ptr,size,lr,thread,fallback_serial,freed};++fallback_serial;
+}
+static bool ReportInvalidPoolFree(PPCContext& ctx,uint8_t* base,uint32_t ptr){
+ if(ptr==0||ptr>=0x10000u)return false;
+ REXLOG_ERROR("[ufc-pool-bad-free] ptr=0x{:08X} lr=0x{:08X} r13=0x{:08X} r25=0x{:08X} r30=0x{:08X} r31=0x{:08X}",ptr,uint32_t(ctx.lr),ctx.r13.u32,ctx.r25.u32,ctx.r30.u32,ctx.r31.u32);
+ auto valid=[](uint32_t a){return a>=0x40000000u&&a<0xFFFFF000u;};
+ auto words=[&](const char* name,uint32_t a){
+  if(!valid(a))return;
+  REXLOG_ERROR("[ufc-pool-bad-free] {} 0x{:08X}: {:08X} {:08X} {:08X} {:08X} {:08X} {:08X} {:08X} {:08X} {:08X} {:08X} {:08X} {:08X}",name,a,REX_LOAD_U32(a),REX_LOAD_U32(a+4),REX_LOAD_U32(a+8),REX_LOAD_U32(a+12),REX_LOAD_U32(a+16),REX_LOAD_U32(a+20),REX_LOAD_U32(a+24),REX_LOAD_U32(a+28),REX_LOAD_U32(a+32),REX_LOAD_U32(a+36),REX_LOAD_U32(a+40),REX_LOAD_U32(a+44));
+  std::lock_guard lock(physical_pool_mutex);
+  int shown=0;
+  for(uint64_t i=0;i<8192&&i<fallback_serial&&shown<12;++i){
+   const auto& e=fallback_events[(fallback_serial-1-i)%8192];
+   if((e.ptr&0x1FFFFFFFu)<=(a&0x1FFFFFFFu)&&(a&0x1FFFFFFFu)<(e.ptr&0x1FFFFFFFu)+((e.size+0xFFFu)&~0xFFFu)){
+    ++shown;REXLOG_ERROR("[ufc-pool-bad-free]   event {} of {}: {} 0x{:08X} size=0x{:X} lr=0x{:08X} r13=0x{:08X}",e.serial,fallback_serial,e.freed?"free":"alloc",e.ptr,e.size,e.lr,e.thread);
+   }
+  }
+ };
+ words("object(r25)",ctx.r25.u32);
+ words("vector(r31)",ctx.r31.u32);
+ if(valid(ctx.r25.u32))words("buffer",REX_LOAD_U32(ctx.r25.u32+12));
+ return true;
+}
 extern "C" void __imp__sub_823C76B0(PPCContext&,uint8_t*);
 extern "C" void __imp__sub_8279D1C0(PPCContext&,uint8_t*);
 extern "C" void __imp__sub_8279DFD0(PPCContext&,uint8_t*);
 
+// The r4/r5 "pool" argument is only a 4-bit tag: the heap that serves (or refuses) a request
+// is the calling thread's current one (sub_8279C6C8), an entry of the table at *0x833CEDF8.
+extern "C" void __imp__sub_8279C6C8(PPCContext&,uint8_t*);
+static uint32_t CurrentGuestHeap(PPCContext call,uint8_t* base){__imp__sub_8279C6C8(call,base);return call.r3.u32;}
+static void LogGuestHeaps(uint8_t* base,const char* why){
+ const uint32_t table=REX_LOAD_U32(0x833CEDF8u);
+ if(!table)return;
+ for(uint32_t i=0;i<28;++i){
+  const uint32_t h=table+i*44u,size=REX_LOAD_U32(h+4)-REX_LOAD_U32(h);
+  if(size)REXLOG_INFO("[ufc-heaps] {} heap={} start=0x{:08X} size={}K used={}K peak={}K",why,i,REX_LOAD_U32(h),size>>10,REX_LOAD_U32(h+36)>>6,REX_LOAD_U32(h+40)>>6);
+ }
+}
+REXCVAR_DEFINE_INT32(ufc_heap_log,0,"Tests","Log size, use and peak of every guest heap each N seconds");
+static void LogGuestHeapsTimed(uint8_t* base){
+ const int every=REXCVAR_GET(ufc_heap_log);
+ if(every<=0)return;
+ static std::atomic<int64_t> next{0};
+ const int64_t now=std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+ int64_t due=next.load();
+ if(now>=due&&next.compare_exchange_strong(due,now+every))LogGuestHeaps(base,"timed");
+}
 static uint32_t AllocatePhysicalPoolFallback(PPCContext call,uint8_t* base,uint32_t size,uint32_t align,const char* tag,uint32_t pool){
- const uint32_t effective_align=(align>0x10000u)?align:0x10000u;
+ // Small blocks use 4 KiB pages: after a fight hundreds of them can arrive at once.
+ const uint32_t min_align=size<0x10000u?0x1000u:0x10000u;
+ const uint32_t effective_align=(align>min_align)?align:min_align;
  call.r3.u64=size;
  call.r4.u64=0;
  call.r5.u64=0x1FFFFFFFu;
@@ -302,15 +353,19 @@ static uint32_t AllocatePhysicalPoolFallback(PPCContext call,uint8_t* base,uint3
  call.r7.u64=0x4u;  // PAGE_READWRITE
  __imp__sub_823C7638(call,base);
  const uint32_t ptr=call.r3.u32;
+ const uint32_t heap=CurrentGuestHeap(call,base);
+ static std::atomic<uint32_t> heaps_seen{0};
+ if(heap<32&&!(heaps_seen.fetch_or(1u<<heap)&(1u<<heap)))LogGuestHeaps(base,tag);
  if(ptr){
   {
    std::lock_guard lock(physical_pool_mutex);
-   physical_pool_fallbacks.emplace(ptr,size);
+   physical_pool_fallbacks.insert_or_assign(ptr,size);
+   NoteFallback(ptr,size,uint32_t(call.lr),call.r13.u32,false);
   }
   static std::atomic<uint32_t> alloc_count{0};
   const uint32_t n=++alloc_count;
   if(n<=32||(n&63)==0||std::strcmp(tag,"replay")==0){
-   REXLOG_WARN("[ufc-phys-alloc-fallback] {} n={} pool={} size=0x{:X} align=0x{:X} -> 0x{:08X}",tag,n,pool,size,effective_align,ptr);
+   REXLOG_WARN("[ufc-phys-alloc-fallback] {} n={} pool={} heap={} lr=0x{:08X} size=0x{:X} align=0x{:X} -> 0x{:08X}",tag,n,pool,heap,uint32_t(call.lr),size,effective_align,ptr);
   }
  }else{
   REXLOG_ERROR("[ufc-phys-alloc-fallback] {} FAILED pool={} size=0x{:X} align=0x{:X}",tag,pool,size,effective_align);
@@ -328,6 +383,7 @@ static bool TryFreePhysicalPoolFallback(PPCContext& ctx,uint8_t* base,uint32_t p
    physical=true;
    size=it->second;
    physical_pool_fallbacks.erase(it);
+   NoteFallback(ptr,size,uint32_t(ctx.lr),ctx.r13.u32,true);
   }
  }
  if(!physical)return false;
@@ -345,22 +401,56 @@ static bool TryFreePhysicalPoolFallback(PPCContext& ctx,uint8_t* base,uint32_t p
 REX_HOOK_RAW(sub_8279D1C0){
  const uint32_t ptr=ctx.r3.u32;
  if(ptr && TryFreePhysicalPoolFallback(ctx,base,ptr,"sub_8279D1C0"))return;
+ if(ReportInvalidPoolFree(ctx,base,ptr))return;
  __imp__sub_8279D1C0(ctx,base);
 }
 
 REX_HOOK_RAW(sub_8279DFD0){
  const uint32_t ptr=ctx.r3.u32;
  if(ptr && TryFreePhysicalPoolFallback(ctx,base,ptr,"sub_8279DFD0"))return;
+ if(ReportInvalidPoolFree(ctx,base,ptr))return;
  __imp__sub_8279DFD0(ctx,base);
 }
 
+// sub_8279D118 returns the usable size of a pool block, read from its header. A
+// physical fallback has no header, so answer from the tracked size instead.
+extern "C" void __imp__sub_8279D118(PPCContext&,uint8_t*);
+REX_HOOK_RAW(sub_8279D118){
+ {
+  std::lock_guard lock(physical_pool_mutex);
+  const auto it=physical_pool_fallbacks.find(ctx.r3.u32);
+  if(it!=physical_pool_fallbacks.end()){ctx.r3.u64=it->second;return;}
+ }
+ __imp__sub_8279D118(ctx,base);
+}
+
+// sub_8279DD90(units of 16 bytes, pool) is the game's common allocator when the
+// current heap is not heap 0. Its ~2400 callers rarely check for NULL: after career
+// fights the full pool crashed sub_827A5CF0 (write 0x20) and sub_82786DC0 (read 0x0),
+// Issues #65, #67, #68 and #70. Fall back here once instead of guarding each caller.
+// sub_8279DF38 is excluded: it passes the result to sub_8279CEA0, which rewrites the
+// pool header before the block, and its own hook already falls back with the alignment.
+static thread_local bool in_aligned_pool_alloc=false;
+REXCVAR_DEFINE_INT32(ufc_pool_exhaust_test,0,"Tests","Simulate a full guest pool: -1 at the call sites of issues #65 and #70, N on every Nth call");
+static bool SimulatePoolExhausted(uint32_t lr){
+ const int n=REXCVAR_GET(ufc_pool_exhaust_test);
+ if(n==0)return false;
+ if(n<0)return lr==0x827A5CC8u||lr==0x82786E64u;
+ static std::atomic<uint32_t> calls{0};
+ return ++calls%uint32_t(n)==0;
+}
 extern "C" void __imp__sub_8279DD90(PPCContext&,uint8_t*);
 REX_HOOK_RAW(sub_8279DD90){
  const bool replay=uint32_t(ctx.lr)==0x82CDD04Cu && ctx.r3.u32==kReplayFrames/16u;
  if(replay)ctx.r3.u64=kReplayStorage/16u;
- __imp__sub_8279DD90(ctx,base);
- if(replay && !ctx.r3.u32 && REXCVAR_GET(ufc_phys_alloc_fallback))
-  ctx.r3.u64=AllocatePhysicalPoolFallback(ctx,base,kReplayStorage,0x10000u,"replay",ctx.r4.u32);
+ const uint32_t units=ctx.r3.u32;
+ const PPCContext entry=ctx;
+ if(!in_aligned_pool_alloc && SimulatePoolExhausted(uint32_t(ctx.lr)))ctx.r3.u64=0;
+ else __imp__sub_8279DD90(ctx,base);
+ if(!ctx.r3.u32 && !in_aligned_pool_alloc && units<0x2000000u && REXCVAR_GET(ufc_phys_alloc_fallback)){
+  const uint32_t ptr=AllocatePhysicalPoolFallback(entry,base,units?units*16u:16u,replay?0x10000u:16u,replay?"replay":"sub_8279DD90",entry.r4.u32);
+  if(ptr)ctx.r3.u64=ptr;
+ }
  if(replay)REXLOG_INFO("[ufc-replay] units path base={:08X} capacity={:X}",ctx.r3.u32,kReplayStorage);
 }
 
@@ -373,7 +463,9 @@ extern "C" void __imp__sub_8279DF38(PPCContext&,uint8_t*);
 REX_HOOK_RAW(sub_8279DF38){
  const uint32_t size=ctx.r3.u32,align=ctx.r4.u32,pool=ctx.r5.u32;
  const PPCContext entry=ctx;
+ in_aligned_pool_alloc=true;
  __imp__sub_8279DF38(ctx,base);
+ in_aligned_pool_alloc=false;
  if(ctx.r3.u32!=0||!REXCVAR_GET(ufc_phys_alloc_fallback))return;
  const uint32_t alloc_size=size?size:16u;
  const uint32_t ptr=AllocatePhysicalPoolFallback(entry,base,alloc_size,align,"sub_8279DF38",pool);
@@ -390,6 +482,7 @@ REX_HOOK_RAW(sub_8279CF88){
  const uint32_t size=ctx.r3.u32,pool=ctx.r4.u32;
  const PPCContext entry=ctx;
  __imp__sub_8279CF88(ctx,base);
+ LogGuestHeapsTimed(base);
  if(replay){
   if(!ctx.r3.u32 && REXCVAR_GET(ufc_phys_alloc_fallback))
    ctx.r3.u64=AllocatePhysicalPoolFallback(entry,base,kReplayStorage,0x10000u,"replay",pool);
@@ -397,7 +490,7 @@ REX_HOOK_RAW(sub_8279CF88){
   return;
  }
  if(ctx.r3.u32!=0||size==0||!REXCVAR_GET(ufc_phys_alloc_fallback))return;
- const uint32_t ptr=AllocatePhysicalPoolFallback(entry,base,size,0x10000u,"sub_8279CF88",pool);
+ const uint32_t ptr=AllocatePhysicalPoolFallback(entry,base,size,16u,"sub_8279CF88",pool);
  if(ptr)ctx.r3.u64=ptr;
 }
 
@@ -413,7 +506,7 @@ REX_HOOK_RAW(sub_82220188){
  __imp__sub_82220188(ctx,base);
  if(ctx.r3.u32!=0||!REXCVAR_GET(ufc_phys_alloc_fallback))return;
  const uint32_t alloc_size=size?size:16u;
- const uint32_t ptr=AllocatePhysicalPoolFallback(entry,base,alloc_size,0x10000u,"sub_82220188",1u);
+ const uint32_t ptr=AllocatePhysicalPoolFallback(entry,base,alloc_size,16u,"sub_82220188",1u);
  if(ptr)ctx.r3.u64=ptr;
 }
 

@@ -16,6 +16,7 @@ import hashlib
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -131,6 +132,30 @@ def finish_programs(root: Path) -> None:
         path.write_bytes(data)
 
 
+def use_own_folder(path: Path) -> None:
+    """Points the library search path of a Linux program at its own folder. The linkers left the build folder in it, or
+    empty entries, which mean the folder the user happens to be in. Only that text changes: no byte of code moves."""
+    data = bytearray(path.read_bytes())
+    if data[:6] != b"\x7fELF\x02\x01":
+        return
+    table, size, count = struct.unpack_from("<Q", data, 32)[0], *struct.unpack_from("<HH", data, 54)
+    segments = [struct.unpack_from("<IIQQQQ", data, table + size * i) for i in range(count)]
+    dynamic = next((s for s in segments if s[0] == 2), None)
+    if not dynamic:
+        return
+    entries = [struct.unpack_from("<QQ", data, at) for at in range(dynamic[2], dynamic[2] + dynamic[5], 16)]
+    strings = next(value for tag, value in entries if tag == 5)
+    strings = next(s[2] + strings - s[3] for s in segments if s[0] == 1 and s[3] <= strings < s[3] + s[5])
+    for tag, value in entries:
+        if tag in (15, 29):  # DT_RPATH, DT_RUNPATH
+            at = strings + value
+            end = data.index(0, at)
+            if end - at < len(b"$ORIGIN"):
+                sys.exit(f"{path.name}: no room for its library search path")
+            data[at:end] = b"$ORIGIN".ljust(end - at, b"\0")
+            path.write_bytes(data)
+
+
 def copy_into(data: Path, files: dict[str, Path]) -> None:
     for name, source in files.items():
         target = data / name
@@ -200,10 +225,14 @@ def main() -> None:
                 target_bin = root / "usr/bin/data" / name
                 if target_bin.is_file():
                     target_bin.chmod(0o755)
+            for program in [root / "usr/bin/UFC3", *(root / "usr/bin/data").iterdir()]:
+                if program.is_file():
+                    use_own_folder(program)
             stage.prepare("linux", root)
             image = Path(work) / "image.squashfs"
             subprocess.run(["mksquashfs", root, image, "-noappend", "-all-root", "-b", "262144",
-                            "-comp", "zstd", "-Xcompression-level", "3", "-no-progress"],
+                            "-comp", "zstd", "-Xcompression-level", "3", "-no-progress",
+                            "-mkfs-time", "0", "-all-time", "0"],
                            check=True, stdout=subprocess.DEVNULL)
             with args.baseline.open("rb") as head, image.open("rb") as body, args.output.open("xb") as output:
                 output.write(head.read(APPIMAGE_RUNTIME))

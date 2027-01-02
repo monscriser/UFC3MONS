@@ -1,3 +1,5 @@
+#include <thread>
+#include <chrono>
 // BETA 1.8.1 (issue #24, Reborn 1.1 flyweight crashes: John Dodson at the O2 Arena on loading, Bridgestone Arena
 // at the end of the fight). Reproduced on the PC with the player's save: the game crashes in memcpy (sub_82EFCAC0)
 // writing to guest 0. Host backtrace of the bad copy:
@@ -82,6 +84,11 @@ REX_HOOK_RAW(sub_82284AC0) {
   }
 }
 
+// sub_8279D508(start, end, sizes in KiB, count) splits the arena into 28 heaps; the last one (27)
+// gets the remainder. The Reborn 1.2 arena is 16.6 MiB smaller than the Original's, so 27 is left
+// with 34 MiB and fills up in every career fight (issues #65, #67, #68, #70). Heap 17 has 20 MiB
+// and peaks at 8: hand 6 MiB of it to heap 27. A full heap still falls back to physical memory.
+REXCVAR_DEFINE_BOOL(ufc_heap_rebalance, true, "UFC", "Give unused room of guest heap 17 to heap 27, which Reborn 1.2 fills after career fights");
 extern "C" void __imp__sub_8279D508(PPCContext&, uint8_t*);
 REX_HOOK_RAW(sub_8279D508) {
   const uint32_t table = ctx.r5.u32;
@@ -93,7 +100,12 @@ REX_HOOK_RAW(sub_8279D508) {
     expanded_arena = 0;
     REXLOG_INFO("[ufc-model] WBC corner pools expanded to {} KiB each", 4480 + kCornerExtraKiB);
   }
+  const bool rebalance = REXCVAR_GET(ufc_heap_rebalance) && table && ctx.r6.u32 == 28 &&
+      REX_LOAD_U32(table + 17 * 4) == 20480;
+  if (rebalance) REX_STORE_U32(table + 17 * 4, 20480 - 6144);
   __imp__sub_8279D508(ctx, base);
+  const uint32_t last = REX_LOAD_U32(0x833CEDF8u) + 27 * 44;
+  REXLOG_INFO("[ufc-heaps] rebalance={} heap 27={} KiB", rebalance, (REX_LOAD_U32(last + 4) - REX_LOAD_U32(last)) >> 10);
 }
 
 extern "C" void __imp__sub_82D382F0(PPCContext& ctx, uint8_t* base);

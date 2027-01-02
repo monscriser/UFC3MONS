@@ -245,12 +245,15 @@ def load_recipe(path):
                 args[i] = prefix + recovered
     return args
 
+# UFC_RECOMP_FULL=1: UFC_RECOMP_OBJS_<VARIANT> is a complete regenerated set whose chunk count differs from the recipes.
+RECOMP_FULL = os.environ.get("UFC_RECOMP_FULL") == "1"
+
 def rebuild_original_inputs(name, variant, link, output):
     # The link recipes predate in-tree builds. Keep the platform-specific source
     # for each inherited object, but build the app objects with the current flags.
     windows = name == "win-original"
     extension = variant["ext"]
-    archive = Path(os.environ.get("UFC3_CODEX_ARCHIVE", "/mnt/c/Users/Monscriser/Documents/Codex"))
+    archive = Path(os.environ["UFC3_CODEX_ARCHIVE"])
     master = archive / "2026-10-20/de/work/master-update"
     linux = archive / "2026-10-20/de/work/linux-update/pre"
     r8 = archive / "2026-10-21/continue-o-projeto-ufc3mons-port-nativo/work/r8-input-lock"
@@ -273,7 +276,10 @@ def rebuild_original_inputs(name, variant, link, output):
     if windows:
         for unit in ("native_lock_check", "native_jmpbuf"):
             sources[unit + ".cpp.obj"] = Path(SRC14) / (unit + ".cpp")
-        sources["original-68.obj"] = master / "original-generated/ufc3_recomp.68.cpp"
+        if RECOMP_FULL:  # the regenerated sources already carry the chunk 68 fix
+            link = [arg for arg in link if Path(arg).name != "original-68.obj"]
+        else:
+            sources["original-68.obj"] = master / "original-generated/ufc3_recomp.68.cpp"
         recipes["original-68.obj"] = master / "logs/original-generated68.command.json"
     for object_name, source in sources.items():
         old, = [arg for arg in link if Path(arg).name == object_name]
@@ -310,6 +316,28 @@ def build(name, control):
     link = load_recipe(v["link"])
     if "original" in name and not control:
         link = rebuild_original_inputs(name, v, link, out)
+    elif name == "linux-reborn" and not control:
+        # Rebuild rex_app.o against the current sdk-linux-installed headers so its ReXApp vtable matches main.o.
+        archive = Path(os.environ["UFC3_CODEX_ARCHIVE"])
+        rex_src = archive / "2026-10-20/de/work/linux-update/pre/src-reborn/rex_app.cpp"
+        old_rex = next(a for a in link if Path(a).name == "rex_app.o")
+        cmd = load_recipe(v["main"])
+        cmd[cmd.index("-c") + 1] = str(rex_src)
+        cmd[cmd.index("-o") + 1] = f"{out}/rex_app.o"
+        cmd.insert(1, "-I" + SRC14)
+        print(f"[{name}] compile inherited {rex_src.name}")
+        run(cmd, v["cwd"], f"{out}/rex_app.o.log")
+        link = swap(link, old_rex, f"{out}/rex_app.o")
+    elif name == "win-reborn" and not control:
+        # Issue #72: the prebuilt object had AchievementManager 8 bytes off, so every unlock crashed.
+        old_rex = next(a for a in link if Path(a).name == "rex_app.cpp.obj")
+        cmd = load_recipe(v["main"])
+        cmd[cmd.index("-c") + 1] = "/mnt/e/UFC3-RexGlue-Lab/build/sdk-installed/share/rexglue/rex_app.cpp"
+        cmd[cmd.index("-o") + 1] = f"{out}/rex_app.cpp.obj"
+        cmd.insert(1, "-I" + SRC14)
+        print(f"[{name}] compile inherited rex_app.cpp")
+        run(cmd, v["cwd"], f"{out}/rex_app.cpp.obj.log")
+        link = swap(link, old_rex, f"{out}/rex_app.cpp.obj")
     old_ui = next(a for a in link if a.endswith("ufc_launcher_ui" + v["ext"]))
     old_main = next(a for a in link if a.endswith("/main" + v["ext"]))
     exe_index = link.index("-o") + 1
@@ -496,7 +524,7 @@ def build(name, control):
     if "reborn" in name and not control:
         old_hud = next((a for a in link if re.search(r"/ufc_career_hud\.(obj|o)$", a)), None)
         if old_hud:
-            has_r11_hud = not REBORN12 or "sub_83659000" in (Path(REBORN12) / "generated/ufc3_funcs.h").read_text(encoding="latin-1")
+            has_r11_hud = not REBORN12 or "sub_8325ED20" in (Path(REBORN12) / "generated/ufc3_funcs.h").read_text(encoding="latin-1")
             if has_r11_hud:
                 hud = swap(load_recipe(v["main"]), src, str(Path(__file__).resolve().parents[2] / "app/common/ufc_career_hud_p6.cpp"))
                 hud[hud.index("-o") + 1] = f"{out}/ufc_career_hud{v['ext']}"
@@ -519,8 +547,8 @@ def build(name, control):
     if a13:
         olds = [a for a in link if re.search(r"ufc3_(recomp\.\d+|init|register)(\.cpp)?\.(obj|o)$", a)]
         news = sorted(os.path.join(a13, f) for f in os.listdir(a13) if f.endswith(v["ext"]))
-        if not REBORN12 and len(news) != len(olds): sys.exit(f"[{name}] {a13}: {len(news)} objects for {len(olds)} recompiled chunks")
-        if REBORN12 and len(news) < len(olds): sys.exit(f"[{name}] {a13}: {len(news)} objects < {len(olds)} recompiled chunks")
+        if not REBORN12 and not RECOMP_FULL and len(news) != len(olds): sys.exit(f"[{name}] {a13}: {len(news)} objects for {len(olds)} recompiled chunks")
+        if REBORN12 and len(news) < 270: sys.exit(f"[{name}] {a13}: {len(news)} objects < 270 recompiled chunks")
         at = link.index(olds[0])
         link = [a for a in link if a not in olds]
         link[at:at] = news

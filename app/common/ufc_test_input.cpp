@@ -80,6 +80,7 @@ REX_HOOK_RAW(sub_823C4208){
  }
  ctx.r3.u64=0;  // ERROR_SUCCESS
 }
+extern "C" void __imp__XMsgInProcessCall(PPCContext&,uint8_t*);
 extern "C" void __real___imp__XamInputGetState(PPCContext&,uint8_t*);
 extern "C" void sub_827D6650(PPCContext&,uint8_t*);
 extern "C" void sub_827D66F0(PPCContext&,uint8_t*);
@@ -278,6 +279,11 @@ extern "C" void __wrap___imp__XamInputGetState(PPCContext& ctx,uint8_t* base) {
 #endif
    std::string keys;in>>keys;UfcMenuTest(seconds,keys.c_str());REXLOG_INFO("[ufc-test-input] menu for {} s",seconds);}
    }else if(command=="trophy"){uint32_t id=0;if(in>>id){serial=next;REXLOG_INFO("[ufc-test-input] trophy notice {}: {}",id,REX_KERNEL_STATE()->achievements().ShowAchievementNotification(id));}
+   }else if(command=="unlock"){uint32_t id=0;if(in>>id){serial=next;  // 1.16.4 (#72): unlock through the message the game sends
+    const uint32_t scratch=(ctx.r1.u32-0x800u)&~15u;
+    REX_STORE_U32(scratch,1);REX_STORE_U32(scratch+4,scratch+16);REX_STORE_U32(scratch+16,0);REX_STORE_U32(scratch+20,id);
+    PPCContext c=ctx;c.r1.u64=scratch-0x200u;c.r3.u64=0xFB;c.r4.u64=0x000B0008;c.r5.u64=scratch;c.r6.u64=8;__imp__XMsgInProcessCall(c,base);
+    REXLOG_INFO("[ufc-test-input] unlock {} result={:08X}",id,c.r3.u32);}
    }else if(command=="gpu_capture"){serial=next;shadow_capture_request.store(1);REXLOG_INFO("[ufc-gpu-capture] requested sequence={}",serial);
    }else if(command=="invalidate_gpu"){serial=next;static_cast<rex::graphics::GraphicsSystem*>(REX_KERNEL_STATE()->emulator()->graphics_system())->InvalidateGpuMemory();REXLOG_INFO("[ufc-test-input] GPU memory invalidation requested");
    }else if(command=="nullcall"){serial=next;  // 1.15.1 (#43): a call through a null pointer on this game thread
